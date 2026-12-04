@@ -310,12 +310,48 @@
       "__uuid__": "439bff77-eabc-4b54-9539-300171effa63@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
+    "skeletonClubSprite": {
+      "__uuid__": "5fb895bb-0494-4ff6-9391-152565412bf0@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
+    "skeletonArcherSprite": {
+      "__uuid__": "bf4d2634-6f20-4e6f-b7e7-87c2f5ee033f@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
+    "skeletonSpearSprite": {
+      "__uuid__": "9c471ae6-1a31-4deb-847c-e43235eaf093@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
+    "skeletonSwordShieldSprite": {
+      "__uuid__": "7768c58d-5d1d-49c5-8223-d500fdb6624b@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
+    "skeletonAxeSprite": {
+      "__uuid__": "b2bbb5be-3845-4fbc-a1c1-84c5bfef3b17@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
+    "skeletonFlailSprite": {
+      "__uuid__": "de2f8788-96a0-430b-bff4-a3728fc675f2@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
+    "skeletonTridentSprite": {
+      "__uuid__": "5d4a9762-2b7f-48db-b9ee-8595f50ab249@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
+    "skeletonImpSprite": {
+      "__uuid__": "42f6ca91-e5e8-4a1a-919a-7a1717046c0b@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
+    "skeletonDrumSprite": {
+      "__uuid__": "97b6fc62-9db6-400b-8025-4cef1e8dc130@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
     "heroSprite": {
       "__uuid__": "19b2499d-0498-4329-9a85-87c80ff32301@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
     "heroFlameSwordSprite": {
-      "__uuid__": "719d00ef-353d-43aa-a1ad-0e68c1133c22@f9941",
+      "__uuid__": "73a3d0b8-492c-412c-adea-8d8773b3d193@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
     "infantrySprite": {
@@ -358,7 +394,26 @@
       "__uuid__": "2acfca8f-7040-4d2e-8a39-ead6f72d9d4d@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
-    "skillInfernoSprite": null,
+    "skillInfernoSprite": {
+      "__uuid__": "f6238997-79dd-4a31-8b18-8689b73aa63d@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
+    "menuBgSprite": {
+      "__uuid__": "3959fd3d-118b-467b-af89-c2643d617930@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
+    "btnPrimaryGoldSprite": {
+      "__uuid__": "c92eb3f2-0b5c-47c3-839b-b9609d59220a@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
+    "btnSecondarySlateSprite": {
+      "__uuid__": "f68d5f43-edff-4189-ba93-2145c5b6f1c7@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
+    "panelDarkGoldSprite": {
+      "__uuid__": "75528fe8-223a-4571-90c2-618df85b8091@f9941",
+      "__expectedType__": "cc.SpriteFrame"
+    },
     "_id": "a9AVon1AhLKLP/qzdNHQ1Z"
   },
   {

@@ -7,7 +7,7 @@
       "enable": true,
       "customSplash": {
         "complete": false,
-        "form": "https://creator-api.cocos.com/api/form/show?sid=42c946e0900eb4852d10911c1563d9e3"
+        "form": "https://creator-api.cocos.com/api/form/show?sid=7d13de4328689f404e63456338afb81c"
       }
     },
     "removeSplash": {
@@ -16,7 +16,7 @@
       "enable": true,
       "removeSplash": {
         "complete": false,
-        "form": "https://creator-api.cocos.com/api/form/show?sid=42c946e0900eb4852d10911c1563d9e3"
+        "form": "https://creator-api.cocos.com/api/form/show?sid=7d13de4328689f404e63456338afb81c"
       }
     }
   }

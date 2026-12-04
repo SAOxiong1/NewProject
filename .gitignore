@@ -28,3 +28,15 @@ node_modules/
 #//////////////////////////
 .creator/
 .DS_Store
+
+#//////////////////////////
+# AI Agent Skills
+#//////////////////////////
+.agents/
+
+#//////////////////////////
+# Private Keys & Local Docs
+#//////////////////////////
+tools/package-private-keys/
+copyright_materials/
+music demo/
