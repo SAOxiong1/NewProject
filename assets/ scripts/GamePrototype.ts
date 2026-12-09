@@ -1,8 +1,9 @@
-import { _decorator, Component, Node, Graphics, Color, Label, LabelOutline, Button, UIOpacity, UITransform, Widget, Vec3, EventTouch, Sprite, SpriteFrame, ImageAsset, Texture2D, Tween, tween, Layers, sys, view } from 'cc';
+import { _decorator, Component, Node, Graphics, Color, Label, LabelOutline, Button, UIOpacity, UITransform, Widget, Vec3, EventTouch, Sprite, SpriteFrame, ImageAsset, Texture2D, Tween, tween, Layers, sys, view, AudioClip, AudioSource, resources } from 'cc';
 const { ccclass, property } = _decorator;
 
 type WeaponType = 'shotgun' | 'blade';
 type SkillType = 'shotgunBlast' | 'arrowRain' | 'iceRing' | 'kingHorn' | 'firewave' | 'inferno';
+type ProjectileVisual = 'default' | 'shotgunBlast' | 'firewave';
 type SoldierType = 'infantry' | 'archer' | 'spearman' | 'heavy' | 'healer' | 'knight';
 type EnemyType = 'club' | 'archer' | 'spear' | 'swordShield' | 'axe' | 'flail' | 'trident' | 'imp' | 'drum';
 type SkillSlot = 0 | 1;
@@ -192,15 +193,15 @@ const ENEMY_CONFIG: Record<EnemyType, EnemyConfig> = {
 };
 
 const ENEMY_GALLERY_NAMES: Record<EnemyType, string> = {
-    club: '兽人棍兵',
+    club: '骷髅棍兵',
     archer: '骷髅弓手',
     spear: '骷髅长枪兵',
     swordShield: '骷髅刀盾兵',
     axe: '骷髅战斧兵',
     flail: '骷髅链锤兵',
     trident: '骷髅三叉戟兵',
-    imp: '小恶魔',
-    drum: '战鼓手'
+    imp: '骷髅小鬼',
+    drum: '骷髅战鼓手'
 };
 
 const ENEMY_GALLERY_HINTS: Record<EnemyType, string> = {
@@ -227,6 +228,7 @@ const SKILL_GALLERY_EFFECTS: Record<SkillType, string> = {
 interface EnemyData {
     type: EnemyType;
     x: number;
+    yOffset: number;
     hp: number;
     maxHp: number;
     bufferHp: number;
@@ -253,6 +255,8 @@ interface EnemyData {
     body: Node;
     bar: Node;
     anim: UnitAnimState;
+    animFrameTimer: number;
+    animFrameIndex: number;
 }
 
 interface SoldierData {
@@ -267,6 +271,8 @@ interface SoldierData {
     body: Node;
     bar: Node;
     anim: UnitAnimState;
+    animFrameTimer: number;
+    animFrameIndex: number;
 }
 
 interface ProjectileData {
@@ -279,6 +285,8 @@ interface ProjectileData {
     burn: number;
     heroKnockback: number;
     targetFaction: 'enemy' | 'ally';
+    visual?: ProjectileVisual;
+    age?: number;
     node: Node;
 }
 
@@ -300,6 +308,8 @@ interface SaveData {
     selectedStage: number;
     highestEndlessWave: number;
     soundEnabled: boolean;
+    bgmEnabled: boolean;
+    sfxEnabled: boolean;
     reduceScreenShakeAndFlash: boolean;
     lastSidebarRewardDate?: string;
     signInDays: number;
@@ -318,7 +328,7 @@ interface SaveData {
     skillLoadout: [SkillType | null, SkillType | null];
 }
 
-const SAVE_VERSION = 3;
+const SAVE_VERSION = 4;
 const SAVE_MIGRATIONS: Partial<Record<number, (data: Partial<SaveData>) => Partial<SaveData>>> = {
     1: (data) => ({
         ...data,
@@ -331,6 +341,11 @@ const SAVE_MIGRATIONS: Partial<Record<number, (data: Partial<SaveData>) => Parti
     2: (data) => ({
         ...data,
         dailyAdGoldCount: data.dailyAdGoldCount ?? 0
+    }),
+    3: (data) => ({
+        ...data,
+        bgmEnabled: data.bgmEnabled ?? (data.soundEnabled !== false),
+        sfxEnabled: data.sfxEnabled ?? (data.soundEnabled !== false)
     })
 };
 const DAILY_AD_GOLD_LIMIT = 5;
@@ -342,6 +357,12 @@ const DAILY_TASKS = [
     { title: '通关任意 1 关', target: 1, reward: 100 },
     { title: '在营地升级 1 次', target: 1, reward: 60 }
 ] as const;
+const DESIGN_SCREEN_WIDTH = 720;
+const BATTLEFIELD_WIDTH = DESIGN_SCREEN_WIDTH * 3;
+const BATTLEFIELD_LEFT = -DESIGN_SCREEN_WIDTH / 2;
+const BATTLEFIELD_RIGHT = BATTLEFIELD_LEFT + BATTLEFIELD_WIDTH;
+const ENEMY_SPAWN_X = BATTLEFIELD_RIGHT - 120;
+const ENEMY_CAVE_X = BATTLEFIELD_RIGHT - 50;
 
 interface DouyinRewardedVideoAd {
     show: () => Promise<void>;
@@ -374,6 +395,9 @@ interface HeroData {
     hurtCd: number;
     reviveTimer: number;
     combo: number;
+    bladeSlashHorizontal: boolean;
+    animFrameTimer: number;
+    animFrameIndex: number;
     facingRight: boolean;
     node: Node;
     body: Node;
@@ -536,6 +560,9 @@ export class GamePrototype extends Component {
     @property({ type: SpriteFrame, tooltip: '圣盔谷城门图，留空回退 Graphics 绘制' })
     public wallSprite: SpriteFrame | null = null;
 
+    @property({ type: SpriteFrame, tooltip: '敌军洞窟图，留空回退 Graphics 绘制' })
+    public caveSprite: SpriteFrame | null = null;
+
     @property({ type: SpriteFrame, tooltip: '弓箭兵图标' })
     public archerSprite: SpriteFrame | null = null;
 
@@ -581,23 +608,77 @@ export class GamePrototype extends Component {
     @property({ type: SpriteFrame, tooltip: '英雄初始形态贴图 (hero.png)' })
     public heroSprite: SpriteFrame | null = null;
 
+    @property({ type: [SpriteFrame], tooltip: '英雄初始形态走路序列帧 (hero_walk_0..3)' })
+    public heroWalkFrames: SpriteFrame[] = [];
+
+    @property({ type: [SpriteFrame], tooltip: '英雄初始形态打拳序列帧 (hero_punch_0..3)' })
+    public heroPunchFrames: SpriteFrame[] = [];
+
+    @property({ type: [SpriteFrame], tooltip: '英雄初始形态开枪序列帧 (hero_shoot_0..3)' })
+    public heroShootFrames: SpriteFrame[] = [];
+
     @property({ type: SpriteFrame, tooltip: '英雄烈焰大刀形态贴图 (hero_flame_sword.png)' })
     public heroFlameSwordSprite: SpriteFrame | null = null;
+
+    @property({ type: [SpriteFrame], tooltip: '英雄烈焰大刀走路序列帧 (hero_blade_walk_0..3)' })
+    public heroBladeWalkFrames: SpriteFrame[] = [];
+
+    @property({ type: [SpriteFrame], tooltip: '英雄烈焰大刀竖砍序列帧 (hero_blade_slash_v_0..3)' })
+    public heroBladeSlashVFrames: SpriteFrame[] = [];
+
+    @property({ type: [SpriteFrame], tooltip: '英雄烈焰大刀横砍序列帧 (hero_blade_slash_h_0..3)' })
+    public heroBladeSlashHFrames: SpriteFrame[] = [];
 
     @property({ type: SpriteFrame, tooltip: '步兵贴图 (infantry.png)' })
     public infantrySprite: SpriteFrame | null = null;
 
+    @property({ type: [SpriteFrame], tooltip: '步兵走路序列帧 (infantry_walk_0..3)' })
+    public infantryWalkFrames: SpriteFrame[] = [];
+
+    @property({ type: [SpriteFrame], tooltip: '步兵攻击序列帧 (infantry_attack_0..3)' })
+    public infantryAttackFrames: SpriteFrame[] = [];
+
+    @property({ type: [SpriteFrame], tooltip: '弓箭兵走路序列帧 (archer_walk_0..3)' })
+    public archerWalkFrames: SpriteFrame[] = [];
+
+    @property({ type: [SpriteFrame], tooltip: '弓箭兵射击序列帧 (archer_shoot_0..3)' })
+    public archerShootFrames: SpriteFrame[] = [];
+
     @property({ type: SpriteFrame, tooltip: '长枪兵贴图 (pikeman.png)' })
     public pikemanSprite: SpriteFrame | null = null;
+
+    @property({ type: [SpriteFrame], tooltip: '长枪兵走路序列帧 (pikeman_walk_0..3)' })
+    public pikemanWalkFrames: SpriteFrame[] = [];
+
+    @property({ type: [SpriteFrame], tooltip: '长枪兵突刺序列帧 (pikeman_thrust_0..3)' })
+    public pikemanThrustFrames: SpriteFrame[] = [];
 
     @property({ type: SpriteFrame, tooltip: '重甲兵贴图 (heavy_infantry.png)' })
     public heavyInfantrySprite: SpriteFrame | null = null;
 
+    @property({ type: [SpriteFrame], tooltip: '重甲兵走路序列帧 (heavy_infantry_walk_0..3)' })
+    public heavyInfantryWalkFrames: SpriteFrame[] = [];
+
+    @property({ type: [SpriteFrame], tooltip: '重甲兵攻击序列帧 (heavy_infantry_attack_0..3)' })
+    public heavyInfantryAttackFrames: SpriteFrame[] = [];
+
     @property({ type: SpriteFrame, tooltip: '治疗术师贴图 (healing_mage.png)' })
     public healingMageSprite: SpriteFrame | null = null;
 
+    @property({ type: [SpriteFrame], tooltip: '治疗法师走路序列帧 (healing_mage_walk_0..3)' })
+    public healingMageWalkFrames: SpriteFrame[] = [];
+
+    @property({ type: [SpriteFrame], tooltip: '治疗法师施法序列帧 (healing_mage_cast_0..3)' })
+    public healingMageCastFrames: SpriteFrame[] = [];
+
     @property({ type: SpriteFrame, tooltip: '圆桌骑士贴图 (round_table_knight.png)' })
     public roundTableKnightSprite: SpriteFrame | null = null;
+
+    @property({ type: [SpriteFrame], tooltip: '圆桌骑士走路序列帧 (round_table_knight_walk_0..3)' })
+    public roundTableKnightWalkFrames: SpriteFrame[] = [];
+
+    @property({ type: [SpriteFrame], tooltip: '圆桌骑士攻击序列帧 (round_table_knight_attack_0..3)' })
+    public roundTableKnightAttackFrames: SpriteFrame[] = [];
 
     @property({ type: SpriteFrame, tooltip: '散弹轰击技能图标 (skill_shotgun_blast.png)' })
     public skillShotgunBlastSprite: SpriteFrame | null = null;
@@ -629,8 +710,23 @@ export class GamePrototype extends Component {
     @property({ type: SpriteFrame, tooltip: '主界面暗金面板贴图 (panel_dark_gold.png)，留空使用多层暗金矢量面板' })
     public panelDarkGoldSprite: SpriteFrame | null = null;
 
-    private readonly LANE_Y = 92;
-    private readonly GATE_X = -310;
+    @property({ type: AudioClip })
+    public menuBgmClip: AudioClip | null = null;
+
+    @property({ type: AudioClip })
+    public battleBgmClip: AudioClip | null = null;
+
+    @property({ type: AudioClip })
+    public battleStartClip: AudioClip | null = null;
+
+    @property({ type: AudioClip })
+    public victoryClip: AudioClip | null = null;
+
+    @property({ type: AudioClip })
+    public defeatClip: AudioClip | null = null;
+
+    private readonly LANE_Y = -5;
+    private readonly GATE_X = BATTLEFIELD_LEFT + 50;
     private readonly EARLY_STAGE_SILVER_BONUS = 2;
     private readonly EARLY_STAGE_ELITE_SILVER_BONUS = 3;
     private readonly HERO_PUNCH_KNOCKBACK = 10;
@@ -642,8 +738,8 @@ export class GamePrototype extends Component {
     private readonly SCREEN_SHAKE_MAX_OFFSET = 12;
     private readonly SCREEN_SHAKE_TRAUMA_DECAY = 1.8;
     private readonly HERO_KNOCKBACK_COOLDOWN = 0.10;
-    private readonly HERO_MIN_X = -250;
-    private readonly HERO_MAX_X = 290;
+    private readonly HERO_MIN_X = this.GATE_X + 60;
+    private readonly HERO_MAX_X = ENEMY_SPAWN_X - 80;
     private readonly HERO_UPGRADE_COSTS = [30, 55, 85, 120];
     private readonly SAVE_KEY = 'helms-deep-progression-v1';
     private readonly STAGE_NAMES = [
@@ -725,10 +821,10 @@ export class GamePrototype extends Component {
     };
     private readonly FOOT_DUST_INTERVAL = 0.24;
     private readonly MAX_FOOT_DUST_PARTICLES = 24;
-    private readonly CHROMA_KEY_SEED_GREEN = 245;
-    private readonly CHROMA_KEY_SEED_MAX_RED = 40;
-    private readonly CHROMA_KEY_SEED_MAX_BLUE = 50;
-    private readonly CHROMA_KEY_SEED_MIN_DOMINANCE = 190;
+    private readonly CHROMA_KEY_SEED_GREEN = 140;
+    private readonly CHROMA_KEY_SEED_MAX_RED = 85;
+    private readonly CHROMA_KEY_SEED_MAX_BLUE = 85;
+    private readonly CHROMA_KEY_SEED_MIN_DOMINANCE = 75;
     private readonly CHROMA_KEY_START_GREEN = 75;
     private readonly CHROMA_KEY_START_DOMINANCE = 45;
     private readonly CHROMA_KEY_MAX_RED = 90;
@@ -743,6 +839,8 @@ export class GamePrototype extends Component {
         selectedStage: 1,
         highestEndlessWave: 0,
         soundEnabled: true,
+        bgmEnabled: true,
+        sfxEnabled: true,
         reduceScreenShakeAndFlash: false,
         signInDays: 0,
         dailyKills: 0,
@@ -797,6 +895,8 @@ export class GamePrototype extends Component {
         shotgunBlast: 0, arrowRain: 0, iceRing: 0, kingHorn: 0, firewave: 0, inferno: 0
     };
     private hornTimer = 0;
+    private hornAuraPhase = 0;
+    private activeSkillVfxNodes: Set<Node> = new Set();
     private uiTimer = 0;
     private gameRoot: Node | null = null;
     private menuPowerLabel: Label | null = null;
@@ -845,7 +945,14 @@ export class GamePrototype extends Component {
     private enemyBarStatuses = new WeakMap<EnemyData, 'burning' | 'slowed' | 'normal'>();
     private bufferedBarDrawStates = new WeakMap<Node, BufferedBarDrawState>();
     private silverDrops: SilverDropData[] = [];
-    private pendingFlyingCurrencies: { currency: 'silver' | 'gold'; amount: number; node: Node }[] = [];
+    private pendingFlyingCurrencies: {
+        currency: 'silver' | 'gold';
+        amount: number;
+        node: Node;
+        age: number;
+        startX: number;
+        startY: number;
+    }[] = [];
     private infoLabel!: Label;
     private silverValueLabel!: Label;
     private goldValueLabel!: Label;
@@ -861,6 +968,8 @@ export class GamePrototype extends Component {
     private silverTargetPos = new Vec3(-26, 510, 0);
     private goldTargetPos = new Vec3(180, 510, 0);
     private progressBar!: Node;
+    private battleLineBar: Node | null = null;
+    private gateAttackAlertLabel: Label | null = null;
     private alertLabel!: Label;
     private gateBar!: Node;
     private upgradeLabel!: Label;
@@ -899,11 +1008,39 @@ export class GamePrototype extends Component {
     private labelBaseColors = new WeakMap<Label, Color>();
     private shakeTrauma = 0;
     private shakeTime = 0;
+    private cameraX = 0;
+    private shakeOffsetX = 0;
+    private shakeOffsetY = 0;
+    private battleLineTimer = 0;
+    private gateAttackAlertTimer = 0;
     private stagePage = 0;
     private sound = new RetroSound();
+    private readonly BGM_BASE_VOLUME = 0.42;
+    private readonly BGM_DUCK_VOLUME = 0.22;
+    private readonly SFX_BASE_VOLUME = 0.78;
+    private bgmSource!: AudioSource;
+    private stingerSource!: AudioSource;
+    private sfxSource!: AudioSource;
+    private sfxClipsMap = new Map<string, AudioClip>();
+    private sfxLastPlayedAt = new Map<string, number>();
+    private currentBgmClip: AudioClip | null = null;
+    private bgmPlaybackPaused = false;
+    private bgmNeedsUserGesture = false;
+    private hasAudioUserGesture = false;
+    private animFramesMap = new Map<string, SpriteFrame[]>();
 
     onLoad() {
         try {
+            this.bgmSource = this.node.addComponent(AudioSource);
+            this.bgmSource.loop = true;
+            this.bgmSource.volume = this.BGM_BASE_VOLUME;
+            this.stingerSource = this.node.addComponent(AudioSource);
+            this.stingerSource.loop = false;
+            this.stingerSource.volume = this.SFX_BASE_VOLUME;
+            this.sfxSource = this.node.addComponent(AudioSource);
+            this.sfxSource.loop = false;
+            this.sfxSource.volume = this.SFX_BASE_VOLUME;
+            this.node.on(Node.EventType.TOUCH_START, this.handleAudioUserInteraction, this);
             this.loadPersistentSave();
             if (this.resetDailyTasksIfNeeded()) this.savePersistentData();
             this.currentStage = this.save.selectedStage;
@@ -912,13 +1049,73 @@ export class GamePrototype extends Component {
             this.setLayerRecursively(this.node);
             view.on('canvas-resize', this.applyViewportFit, this);
             this.initializeSidebarIntegration();
+            this.loadAnimFrames();
+            this.loadSfxClips();
         } catch (e) {
             console.error(e);
         }
     }
 
+    private loadAnimFrames() {
+        resources.loadDir('anims', SpriteFrame, (err, frames) => {
+            if (err) {
+                console.warn('[GamePrototype] Failed to load anims:', err);
+                return;
+            }
+            const grouped = new Map<string, Array<{ index: number; frame: SpriteFrame }>>();
+            for (const frame of frames) {
+                if (!frame) continue;
+                const rawName = (frame.name || '').replace(/\/spriteFrame$/, '');
+                const baseName = rawName.split('/').pop() || rawName;
+                const match = /^(.+)_(\d+)$/.exec(baseName);
+                if (!match) continue;
+                const key = match[1];
+                const index = parseInt(match[2], 10);
+                let list = grouped.get(key);
+                if (!list) {
+                    list = [];
+                    grouped.set(key, list);
+                }
+                list.push({ index, frame });
+            }
+            this.animFramesMap.clear();
+            for (const [key, entries] of grouped) {
+                entries.sort((a, b) => a.index - b.index);
+                this.animFramesMap.set(key, entries.map(entry => entry.frame));
+            }
+        });
+    }
+
+    private loadSfxClips() {
+        resources.loadDir('sfx', AudioClip, (err, clips) => {
+            if (err) {
+                console.warn('[GamePrototype] Failed to load sfx:', err);
+                return;
+            }
+            this.sfxClipsMap.clear();
+            for (const clip of clips) {
+                if (!clip) continue;
+                const rawName = (clip.name || '').split('/').pop() || '';
+                const baseName = rawName.replace(/\.[^.]+$/, '');
+                if (!baseName) continue;
+                this.sfxClipsMap.set(baseName, clip);
+            }
+        });
+    }
+
+    private resolveAnimFrames(manualFrames: SpriteFrame[] | undefined, key: string): SpriteFrame[] {
+        const validManual = Array.isArray(manualFrames)
+            ? manualFrames.filter((frame): frame is SpriteFrame => !!frame)
+            : [];
+        if (validManual.length > 0) return validManual;
+        const autoFrames = this.animFramesMap.get(key);
+        return autoFrames && autoFrames.length > 0 ? autoFrames : [];
+    }
+
     onDestroy() {
+        this.node.off(Node.EventType.TOUCH_START, this.handleAudioUserInteraction, this);
         view.off('canvas-resize', this.applyViewportFit, this);
+        if (this.bgmSource) Tween.stopAllByTarget(this.bgmSource);
         this.clearEffectPools();
         for (const [source, processed] of this.unitFrameCache) {
             if (source === processed) continue;
@@ -929,6 +1126,127 @@ export class GamePrototype extends Component {
             image?.destroy();
         }
         this.unitFrameCache.clear();
+    }
+
+    private setBgm(clip: AudioClip | null) {
+        if (!this.bgmSource?.isValid) return;
+        const changed = this.currentBgmClip !== clip;
+        Tween.stopAllByTarget(this.bgmSource);
+        this.bgmSource.volume = this.BGM_BASE_VOLUME;
+        if (changed) {
+            this.bgmSource.stop();
+            this.currentBgmClip = clip;
+            this.bgmSource.clip = clip;
+            this.bgmPlaybackPaused = false;
+        }
+
+        if (!clip) {
+            this.bgmSource.stop();
+            this.bgmPlaybackPaused = false;
+            this.bgmNeedsUserGesture = false;
+            return;
+        }
+        if (!this.save.bgmEnabled || this.isRewardedVideoAdShowing) {
+            this.pauseBgm();
+            return;
+        }
+        if (changed || this.bgmPlaybackPaused) {
+            this.bgmSource.play();
+            this.bgmPlaybackPaused = false;
+        }
+        this.bgmNeedsUserGesture = !this.hasAudioUserGesture;
+    }
+
+    private pauseBgm() {
+        if (this.bgmSource) {
+            Tween.stopAllByTarget(this.bgmSource);
+            if (this.bgmSource.isValid) this.bgmSource.volume = this.BGM_BASE_VOLUME;
+        }
+        if (!this.currentBgmClip || this.bgmPlaybackPaused) return;
+        if (this.bgmSource?.isValid) this.bgmSource.pause();
+        this.bgmPlaybackPaused = true;
+    }
+
+    private resumeBgm() {
+        if (!this.bgmSource?.isValid || !this.currentBgmClip || !this.save.bgmEnabled || this.isRewardedVideoAdShowing) return;
+        if (this.bgmPlaybackPaused) {
+            this.bgmSource.play();
+            this.bgmPlaybackPaused = false;
+        }
+        this.bgmNeedsUserGesture = !this.hasAudioUserGesture;
+    }
+
+    private duckBgm(duration = 1.0) {
+        if (!this.bgmSource?.isValid || !this.save.bgmEnabled || !this.currentBgmClip || this.isRewardedVideoAdShowing) return;
+        Tween.stopAllByTarget(this.bgmSource);
+        tween(this.bgmSource)
+            .to(0.12, { volume: this.BGM_DUCK_VOLUME })
+            .delay(duration)
+            .to(0.45, { volume: this.BGM_BASE_VOLUME })
+            .start();
+    }
+
+    private playStinger(clip: AudioClip | null, oneShot = false) {
+        this.stingerSource.stop();
+        if (!clip || !this.save.sfxEnabled) return;
+        if (oneShot) {
+            this.stingerSource.playOneShot(clip);
+            return;
+        }
+        this.stingerSource.clip = clip;
+        this.stingerSource.loop = false;
+        this.stingerSource.play();
+    }
+
+    private playSfx(
+        name: string,
+        options?: {
+            key?: string;
+            cooldown?: number;
+            volume?: number;
+            worldX?: number;
+            fallback?: () => void;
+        }
+    ) {
+        if (!this.save.sfxEnabled || this.isRewardedVideoAdShowing) return;
+
+        const throttleKey = options?.key ?? name;
+        const baseCooldown = options?.cooldown ?? 0.06;
+        const cooldown = options?.worldX !== undefined && this.gameSpeed === 2 ? baseCooldown * 1.25 : baseCooldown;
+        const now = Date.now() / 1000;
+        const lastPlayed = this.sfxLastPlayedAt.get(throttleKey);
+        if (lastPlayed !== undefined && now - lastPlayed < cooldown) return;
+
+        let distanceFactor = 1.0;
+        if (options?.worldX !== undefined) {
+            const cameraCenterX = -this.cameraX;
+            const dist = Math.abs(options.worldX - cameraCenterX);
+            if (dist > 900) return;
+            if (dist > 360) {
+                distanceFactor = 1.0 - ((dist - 360) / (900 - 360)) * (1.0 - 0.25);
+            }
+        }
+
+        this.sfxLastPlayedAt.set(throttleKey, now);
+
+        const clip = this.sfxClipsMap.get(name);
+        if (clip && this.sfxSource?.isValid) {
+            const baseVolume = options?.volume ?? 1.0;
+            const finalVolume = Math.max(0, Math.min(1, baseVolume * distanceFactor));
+            this.sfxSource.playOneShot(clip, finalVolume);
+            return;
+        }
+        options?.fallback?.();
+    }
+
+    private handleAudioUserInteraction() {
+        this.sound.unlock();
+        if (this.hasAudioUserGesture) return;
+        this.hasAudioUserGesture = true;
+        if (!this.bgmNeedsUserGesture || !this.currentBgmClip || !this.save.bgmEnabled || this.isRewardedVideoAdShowing) return;
+        if (!this.bgmSource.playing) this.bgmSource.play();
+        this.bgmPlaybackPaused = false;
+        this.bgmNeedsUserGesture = false;
     }
 
     private applyViewportFit() {
@@ -1076,8 +1394,11 @@ export class GamePrototype extends Component {
             this.save.maxCompletedStage = Math.min(30, this.nonNegativeInteger(parsed.maxCompletedStage, 0));
             this.save.selectedStage = Math.max(1, Math.min(30, this.nonNegativeInteger(parsed.selectedStage, 1)));
             this.save.highestEndlessWave = this.nonNegativeInteger(parsed.highestEndlessWave, 0);
-                this.save.soundEnabled = parsed.soundEnabled !== false;
-                this.sound.enabled = this.save.soundEnabled;
+            const legacySound = parsed.soundEnabled !== false;
+            this.save.bgmEnabled = parsed.bgmEnabled !== undefined ? parsed.bgmEnabled !== false : legacySound;
+            this.save.sfxEnabled = parsed.sfxEnabled !== undefined ? parsed.sfxEnabled !== false : legacySound;
+            this.save.soundEnabled = this.save.bgmEnabled || this.save.sfxEnabled;
+            this.sound.enabled = this.save.sfxEnabled;
             this.save.reduceScreenShakeAndFlash = parsed.reduceScreenShakeAndFlash === true;
             this.save.signInDays = Math.min(7, this.nonNegativeInteger(parsed.signInDays, 0));
             this.save.lastSignInDate =
@@ -1278,6 +1599,7 @@ export class GamePrototype extends Component {
         }
 
         this.isRewardedVideoAdShowing = true;
+        this.pauseBgm();
         this.refreshMainMenuUI();
         let settled = false;
         const finish = (rewarded: boolean, message: string) => {
@@ -1285,6 +1607,7 @@ export class GamePrototype extends Component {
             settled = true;
             this.isRewardedVideoAdShowing = false;
             if (rewarded) onReward();
+            if (this.save.bgmEnabled) this.resumeBgm();
             this.refreshMainMenuUI();
             this.showRewardedAdNotice(message, rewarded ? THEME.GOLD_AMBER : THEME.TEXT_WARM_WHITE);
         };
@@ -1446,7 +1769,11 @@ export class GamePrototype extends Component {
         this.silverDrops = [];
         this.pendingFlyingCurrencies = [];
         this.footDustParticles = [];
+        this.hornTimer = 0;
+        this.hornAuraPhase = 0;
         this.sceneMode = 'menu';
+        this.stingerSource.stop();
+        this.setBgm(this.menuBgmClip);
         this.currentStage = Math.max(1, Math.min(
             this.save.selectedStage,
             Math.min(30, this.save.maxCompletedStage + 1)
@@ -1886,6 +2213,9 @@ export class GamePrototype extends Component {
 
     private initGame() {
         this.sceneMode = 'battle';
+        this.sfxLastPlayedAt.clear();
+        this.setBgm(this.battleBgmClip);
+        this.playStinger(this.battleStartClip, true);
         this.resetRunUpgrades();
         this.unscheduleAllCallbacks();
         this.clearEffectPools();
@@ -1921,9 +2251,15 @@ export class GamePrototype extends Component {
         this.skillLoadout = [this.save.skillLoadout[0], this.save.skillLoadout[1]];
         this.skillCooldowns = { shotgunBlast: 0, arrowRain: 0, iceRing: 0, kingHorn: 0, firewave: 0, inferno: 0 };
         this.hornTimer = 0;
+        this.hornAuraPhase = 0;
         this.uiTimer = 0;
         this.shakeTrauma = 0;
         this.shakeTime = 0;
+        this.cameraX = 0;
+        this.shakeOffsetX = 0;
+        this.shakeOffsetY = 0;
+        this.battleLineTimer = 0;
+        this.gateAttackAlertTimer = 0;
         this.enemies = [];
         this.soldiers = [];
         this.projectiles = [];
@@ -1994,7 +2330,7 @@ export class GamePrototype extends Component {
         this.setLayerRecursively(this.node);
 
         this.world = this.createNode(gameRoot, 'BattleWorld');
-        this.world.addComponent(UITransform).setContentSize(720, 1280);
+        this.world.addComponent(UITransform).setContentSize(BATTLEFIELD_WIDTH, 1280);
         this.drawBattlefield();
         this.createHero();
         this.createTouchLayer();
@@ -2005,76 +2341,136 @@ export class GamePrototype extends Component {
     }
 
     private drawBattlefield() {
-        const background = this.createNode(this.world, 'Background');
-        const bgGraphics = background.addComponent(Graphics);
-        bgGraphics.fillColor = new Color(18, 22, 24);
-        bgGraphics.rect(-360, -640, 720, 1280);
-        bgGraphics.fill();
-        bgGraphics.fillColor = new Color(28, 36, 36);
-        bgGraphics.circle(-225, 345, 220);
-        bgGraphics.fill();
-        bgGraphics.fillColor = new Color(33, 41, 39);
-        bgGraphics.circle(180, 365, 275);
-        bgGraphics.fill();
-        bgGraphics.fillColor = new Color(14, 11, 10, 165);
-        bgGraphics.rect(-360, 540, 720, 100);
-        bgGraphics.fill();
+        if (!this.bgSprite) {
+            const background = this.createNode(this.world, 'Background');
+            const bgGraphics = background.addComponent(Graphics);
+            bgGraphics.fillColor = new Color(18, 22, 24);
+            bgGraphics.rect(
+                BATTLEFIELD_LEFT - 16,
+                -640,
+                BATTLEFIELD_WIDTH + 32,
+                1280
+            );
+            bgGraphics.fill();
+            bgGraphics.fillColor = new Color(28, 36, 36);
+            for (let segment = 0; segment < 3; segment++) {
+                bgGraphics.circle(-225 + segment * DESIGN_SCREEN_WIDTH, 345, 220);
+                bgGraphics.fill();
+                bgGraphics.fillColor = new Color(33, 41, 39);
+                bgGraphics.circle(180 + segment * DESIGN_SCREEN_WIDTH, 365, 275);
+                bgGraphics.fill();
+                bgGraphics.fillColor = new Color(28, 36, 36);
+            }
+            bgGraphics.fillColor = new Color(14, 11, 10, 165);
+            bgGraphics.rect(BATTLEFIELD_LEFT - 16, 540, BATTLEFIELD_WIDTH + 32, 100);
+            bgGraphics.fill();
+        }
 
         if (this.bgSprite) {
-            const imageNode = this.createNode(this.world, 'BackgroundImage');
-            imageNode.addComponent(UITransform).setContentSize(720, 1280);
-            const sprite = imageNode.addComponent(Sprite);
-            sprite.sizeMode = Sprite.SizeMode.CUSTOM;
-            sprite.spriteFrame = this.bgSprite;
-            imageNode.setSiblingIndex(0);
-        }
-
-        const grass = this.createNode(this.world, 'GrassAndRoad');
-        const g = grass.addComponent(Graphics);
-        g.fillColor = new Color(40, 62, 42);
-        g.rect(-360, -75, 720, 345);
-        g.fill();
-        g.fillColor = new Color(62, 82, 50);
-        g.rect(-360, -75, 720, 15);
-        g.rect(-360, 255, 720, 15);
-        g.fill();
-        g.fillColor = new Color(76, 63, 49);
-        g.rect(-360, -35, 720, 260);
-        g.fill();
-        g.fillColor = new Color(102, 84, 62);
-        g.rect(-360, -28, 720, 7);
-        g.rect(-360, 218, 720, 7);
-        g.fill();
-        g.fillColor = new Color(122, 101, 74, 140);
-        for (let x = -270; x <= 300; x += 95) {
-            g.ellipse(x, 15 + (x % 3) * 7, 24, 5);
+            for (let i = 0; i < 3; i++) {
+                const imageNode = this.createNode(
+                    this.world,
+                    `BackgroundImage${i}`,
+                    BATTLEFIELD_LEFT + DESIGN_SCREEN_WIDTH * (0.5 + i),
+                    0
+                );
+                imageNode.addComponent(UITransform).setContentSize(DESIGN_SCREEN_WIDTH + 8, 1280);
+                const sprite = imageNode.addComponent(Sprite);
+                sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+                sprite.spriteFrame = this.bgSprite;
+                if (i === 1) imageNode.setScale(-1, 1, 1);
+                imageNode.setSiblingIndex(0);
+            }
+        } else {
+            const grass = this.createNode(this.world, 'GrassAndRoad');
+            const g = grass.addComponent(Graphics);
+            g.fillColor = new Color(40, 62, 42);
+            g.rect(BATTLEFIELD_LEFT - 16, -75, BATTLEFIELD_WIDTH + 32, 345);
             g.fill();
-            g.ellipse(x + 36, 144 - (x % 2) * 10, 15, 4);
+            g.fillColor = new Color(62, 82, 50);
+            g.rect(BATTLEFIELD_LEFT - 16, -75, BATTLEFIELD_WIDTH + 32, 15);
+            g.rect(BATTLEFIELD_LEFT - 16, 255, BATTLEFIELD_WIDTH + 32, 15);
             g.fill();
-        }
-        g.fillColor = new Color(34, 54, 36);
-        for (let x = -345; x <= 345; x += 42) {
-            g.moveTo(x, 260);
-            g.lineTo(x + 8, 278);
-            g.lineTo(x + 17, 260);
+            g.fillColor = new Color(76, 63, 49);
+            g.rect(BATTLEFIELD_LEFT - 16, -35, BATTLEFIELD_WIDTH + 32, 260);
             g.fill();
-            g.moveTo(x + 15, -80);
-            g.lineTo(x + 23, -98);
-            g.lineTo(x + 31, -80);
+            g.fillColor = new Color(102, 84, 62);
+            g.rect(BATTLEFIELD_LEFT - 16, -28, BATTLEFIELD_WIDTH + 32, 7);
+            g.rect(BATTLEFIELD_LEFT - 16, 218, BATTLEFIELD_WIDTH + 32, 7);
             g.fill();
+            g.fillColor = new Color(122, 101, 74, 140);
+            for (let x = BATTLEFIELD_LEFT + 90; x < BATTLEFIELD_RIGHT; x += 95) {
+                g.ellipse(x, 15 + (x % 3) * 7, 24, 5);
+                g.fill();
+                g.ellipse(x + 36, 144 - (x % 2) * 10, 15, 4);
+                g.fill();
+            }
+            g.fillColor = new Color(34, 54, 36);
+            for (let x = BATTLEFIELD_LEFT + 15; x < BATTLEFIELD_RIGHT; x += 42) {
+                g.moveTo(x, 260);
+                g.lineTo(x + 8, 278);
+                g.lineTo(x + 17, 260);
+                g.fill();
+                g.moveTo(x + 15, -80);
+                g.lineTo(x + 23, -98);
+                g.lineTo(x + 31, -80);
+                g.fill();
+            }
         }
 
         const gate = this.createNode(this.world, 'HelmsDeepGate', this.GATE_X, 95);
         if (this.wallSprite) {
-            gate.addComponent(UITransform).setContentSize(100, 400);
+            gate.setPosition(BATTLEFIELD_LEFT + 145, 52);
+            gate.addComponent(UITransform).setContentSize(330, 220);
             const sprite = gate.addComponent(Sprite);
             sprite.sizeMode = Sprite.SizeMode.CUSTOM;
-            if (this.wallSprite.borderTop || this.wallSprite.borderBottom || this.wallSprite.borderLeft || this.wallSprite.borderRight) {
-                sprite.type = Sprite.Type.SLICED;
-            }
-            sprite.spriteFrame = this.wallSprite;
+            sprite.spriteFrame = this.getCleanUnitFrame(this.wallSprite);
+            gate.setScale(1, 1, 1);
         } else {
             this.drawGateFallback(gate);
+        }
+
+        const cave = this.createNode(this.world, 'EnemyCave', ENEMY_CAVE_X, -22);
+        if (this.caveSprite) {
+            const cleanFrame = this.getCleanUnitFrame(this.caveSprite);
+            const frameRect = cleanFrame.rect;
+            const aspect = frameRect.width > 0 && frameRect.height > 0 ? frameRect.width / frameRect.height : 1456 / 861;
+            const caveHeight = 210;
+            const caveWidth = Math.round(caveHeight * aspect);
+            cave.setPosition(ENEMY_CAVE_X - 40, 48);
+            cave.addComponent(UITransform).setContentSize(caveWidth, caveHeight);
+            const sprite = cave.addComponent(Sprite);
+            sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+            sprite.spriteFrame = cleanFrame;
+            cave.setScale(1, 1, 1);
+        } else {
+            cave.addComponent(UITransform).setContentSize(100, 300);
+            const caveGraphics = cave.addComponent(Graphics);
+            caveGraphics.fillColor = new Color(45, 37, 39);
+            caveGraphics.moveTo(-50, -150);
+            caveGraphics.lineTo(-50, -5);
+            caveGraphics.lineTo(-42, 44);
+            caveGraphics.lineTo(-22, 84);
+            caveGraphics.lineTo(0, 98);
+            caveGraphics.lineTo(22, 84);
+            caveGraphics.lineTo(42, 44);
+            caveGraphics.lineTo(50, -5);
+            caveGraphics.lineTo(50, -150);
+            caveGraphics.close();
+            caveGraphics.fill();
+            caveGraphics.fillColor = new Color(15, 13, 16);
+            caveGraphics.ellipse(0, -18, 35, 84);
+            caveGraphics.fill();
+            caveGraphics.strokeColor = THEME.BORDER_GOLD;
+            caveGraphics.lineWidth = 3;
+            caveGraphics.moveTo(-50, -5);
+            caveGraphics.lineTo(-42, 44);
+            caveGraphics.lineTo(-22, 84);
+            caveGraphics.lineTo(0, 98);
+            caveGraphics.lineTo(22, 84);
+            caveGraphics.lineTo(42, 44);
+            caveGraphics.lineTo(50, -5);
+            caveGraphics.stroke();
         }
     }
 
@@ -2133,6 +2529,9 @@ export class GamePrototype extends Component {
             hurtCd: 0,
             reviveTimer: 0,
             combo: -1,
+            bladeSlashHorizontal: true,
+            animFrameTimer: 0,
+            animFrameIndex: 0,
             facingRight: true,
             node,
             body,
@@ -2264,22 +2663,10 @@ export class GamePrototype extends Component {
         for (let queueIndex = 0; queueIndex < queueEnd; queueIndex++) {
             const pixel = queue[queueIndex];
             const i = pixel * 4;
-            const red = pixels[i];
-            const green = pixels[i + 1];
-            const blue = pixels[i + 2];
-            const baseGreen = Math.max(red, blue);
-            const screenCoverage = Math.min(1, (green - baseGreen) / Math.max(1, 255 - baseGreen));
-            const keyStrength = Math.max(0, Math.min(1, (screenCoverage - 0.08) / 0.82));
-            pixels[i + 1] = Math.max(
-                baseGreen,
-                Math.round(green - (green - baseGreen) * this.CHROMA_SPILL_REDUCTION)
-            );
-            pixels[i + 3] = Math.round(pixels[i + 3] * (1 - keyStrength));
-            if (pixels[i + 3] === 0) {
-                pixels[i] = 0;
-                pixels[i + 1] = 0;
-                pixels[i + 2] = 0;
-            }
+            pixels[i] = 0;
+            pixels[i + 1] = 0;
+            pixels[i + 2] = 0;
+            pixels[i + 3] = 0;
             changed = true;
         }
 
@@ -2380,8 +2767,13 @@ export class GamePrototype extends Component {
     }
 
     private createTouchLayer() {
-        const touch = this.createNode(this.world, 'BattlefieldTouch');
-        touch.addComponent(UITransform).setContentSize(720, 1280);
+        const touch = this.createNode(
+            this.world,
+            'BattlefieldTouch',
+            BATTLEFIELD_LEFT + BATTLEFIELD_WIDTH / 2,
+            0
+        );
+        touch.addComponent(UITransform).setContentSize(BATTLEFIELD_WIDTH, 1280);
         touch.on(Node.EventType.TOUCH_END, (event: EventTouch) => this.onBattlefieldTouch(event));
     }
 
@@ -2543,6 +2935,26 @@ export class GamePrototype extends Component {
         sidebarEntryLabel.node.getComponent(UITransform)!.setContentSize(168, 36);
         this.refreshSidebarEntryButton();
 
+        this.battleLineBar = this.createNode(topHudLayout, 'BattleLineMiniMap', -226, -88);
+        this.battleLineBar.addComponent(UITransform).setContentSize(252, 42);
+        this.createLabel(this.battleLineBar, '战线', 0, 14, 11, THEME.TEXT_WARM_GRAY, 1);
+        const gateEndLabel = this.createLabel(this.battleLineBar, '城门', -101, -14, 11, THEME.HIGHLIGHT_GOLD, 1);
+        gateEndLabel.node.getComponent(UITransform)!.setContentSize(42, 22);
+        const caveEndLabel = this.createLabel(this.battleLineBar, '洞窟', 101, -14, 11, THEME.ENEMY_RED, 1);
+        caveEndLabel.node.getComponent(UITransform)!.setContentSize(42, 22);
+        this.gateAttackAlertLabel = this.createLabel(
+            topHudLayout,
+            '! 城门受袭',
+            -226,
+            -132,
+            15,
+            THEME.ENEMY_RED,
+            2
+        );
+        this.gateAttackAlertLabel.node.getComponent(UITransform)!.setContentSize(220, 28);
+        this.gateAttackAlertLabel.node.active = false;
+        this.refreshBattleLineUI();
+
         this.alertLabel = this.createLabel(topHudLayout, '', 0, -27, 22, THEME.HIGHLIGHT_GOLD);
         this.alertLabel.node.getComponent(UITransform)!.setContentSize(640, 40);
 
@@ -2568,11 +2980,20 @@ export class GamePrototype extends Component {
         );
         this.upgradeLabel = this.createLabel(this.upgradeButton.node, '', 0, 0, 16, THEME.TEXT_WARM_WHITE);
 
-        const weaponPanel = this.createPanel(bottomDockLayout, 'WeaponStatusPanel', 171, 108, 326, 70, false, false);
-        this.weaponButton = null;
-        this.weaponIconNode = this.createNode(weaponPanel, 'WeaponStateIcon', -122, 0);
+        this.weaponButton = this.createStyledButton(
+            bottomDockLayout,
+            'WeaponStatusPanel',
+            171,
+            108,
+            326,
+            70,
+            () => this.toggleWeapon(),
+            THEME.SILVER_BLUE
+        );
+        this.weaponIconNode = this.createNode(this.weaponButton.node, 'WeaponStateIcon', -122, 0);
         this.drawWeaponStateIcon(this.weaponIconNode, this.weapon);
-        this.weaponLabel = this.createLabel(weaponPanel, '', 22, 0, 15, THEME.TEXT_WARM_WHITE);
+        this.weaponLabel = this.createLabel(this.weaponButton.node, '', 22, 4, 14, THEME.TEXT_WARM_WHITE);
+        this.weaponLabel.node.getComponent(UITransform)!.setContentSize(230, 56);
 
         this.skillLabels = [];
         this.skillIconNodes = [];
@@ -2593,14 +3014,24 @@ export class GamePrototype extends Component {
             this.skillButtons.push(btn);
             const icon = this.createNode(btn.node, `SkillSlotIcon${slot + 1}`, -122, 0);
             this.skillIconNodes.push(icon);
-            this.skillLabels.push(this.createLabel(btn.node, '', 22, 7, 15, THEME.TEXT_WARM_WHITE));
+            const skillLabel = this.createLabel(btn.node, '', 22, 7, 15, THEME.TEXT_WARM_WHITE);
+            skillLabel.node.getComponent(UITransform)!.setContentSize(230, 36);
+            this.skillLabels.push(skillLabel);
             const cdBar = this.createNode(btn.node, `SkillCdBar${slot + 1}`, 22, -18);
             cdBar.addComponent(UITransform).setContentSize(190, 8);
             this.skillCooldownBars.push(cdBar);
         }
 
         this.createSummonButtons(bottomDockLayout);
-        this.createLabel(bottomDockLayout, '点击战场任意位置前进或后撤 · 击杀拾取银锭', 0, 173, 14, THEME.TEXT_WARM_GRAY);
+        const battleHint = this.createLabel(
+            bottomDockLayout,
+            '点击战场任意位置前进或后撤 · 击杀敌军获得银锭（自动入账）',
+            0,
+            173,
+            14,
+            THEME.TEXT_WARM_GRAY
+        );
+        battleHint.node.getComponent(UITransform)!.setContentSize(700, 30);
 
         this.resultNode = this.createPanel(this.gameRoot!, 'ResultPanel', 0, 10, 656, 600, true, true);
         this.resultTitle = this.createLabel(this.resultNode, '', 0, 176, 34, THEME.HIGHLIGHT_GOLD);
@@ -2649,6 +3080,7 @@ export class GamePrototype extends Component {
 
     private returnToMainMenu() {
         this.sceneMode = 'menu';
+        this.sfxLastPlayedAt.clear();
         this.resetRunUpgrades();
         this.unscheduleAllCallbacks();
         this.clearEffectPools();
@@ -2665,6 +3097,8 @@ export class GamePrototype extends Component {
         this.silverDrops = [];
         this.pendingFlyingCurrencies = [];
         this.footDustParticles = [];
+        this.hornTimer = 0;
+        this.hornAuraPhase = 0;
         this.isGameOver = false;
         this.isVictoryResult = false;
         this.currentStage = Math.max(1, Math.min(
@@ -2730,29 +3164,61 @@ export class GamePrototype extends Component {
         const close = this.createStyledButton(panel, 'SettingsClose', 250, 220, 76, 76, () => this.closeModal(), THEME.ENEMY_RED);
         this.createLabel(close.node, '关闭', 0, 0, 15, THEME.TEXT_WARM_WHITE);
 
-        const soundButton = this.createStyledButton(
-            panel, 'SoundToggle', 0, 105, 420, 76,
+        const bgmButton = this.createStyledButton(
+            panel, 'BgmToggle', 0, 125, 420, 68,
             () => {
-                this.save.soundEnabled = !this.save.soundEnabled;
-                this.sound.enabled = this.save.soundEnabled;
+                this.save.bgmEnabled = !this.save.bgmEnabled;
+                this.save.soundEnabled = this.save.bgmEnabled || this.save.sfxEnabled;
+                if (this.save.bgmEnabled) {
+                    this.resumeBgm();
+                } else {
+                    this.pauseBgm();
+                }
                 this.savePersistentData();
-                soundLabel.string = `音效：${this.save.soundEnabled ? '开启' : '关闭'}`;
-                this.setButtonState(soundButton, this.save.soundEnabled ? 'selected' : 'normal');
+                bgmLabel.string = `音乐（BGM）：${this.save.bgmEnabled ? '开启' : '关闭'}`;
+                this.setButtonState(bgmButton, this.save.bgmEnabled ? 'selected' : 'normal');
             },
             THEME.SILVER_BLUE
         );
-        const soundLabel = this.createLabel(
-            soundButton.node,
-            `音效：${this.save.soundEnabled ? '开启' : '关闭'}`,
+        const bgmLabel = this.createLabel(
+            bgmButton.node,
+            `音乐（BGM）：${this.save.bgmEnabled ? '开启' : '关闭'}`,
             0,
             0,
             18,
             THEME.TEXT_WARM_WHITE
         );
-        this.setButtonState(soundButton, this.save.soundEnabled ? 'selected' : 'normal');
+        this.setButtonState(bgmButton, this.save.bgmEnabled ? 'selected' : 'normal');
+
+        const sfxButton = this.createStyledButton(
+            panel, 'SfxToggle', 0, 40, 420, 68,
+            () => {
+                this.save.sfxEnabled = !this.save.sfxEnabled;
+                this.save.soundEnabled = this.save.bgmEnabled || this.save.sfxEnabled;
+                this.sound.enabled = this.save.sfxEnabled;
+                if (!this.save.sfxEnabled) {
+                    this.stingerSource.stop();
+                } else {
+                    this.playSfx('sfx_ui_click', { cooldown: 0.05, volume: 0.7 });
+                }
+                this.savePersistentData();
+                sfxLabel.string = `音效（SFX）：${this.save.sfxEnabled ? '开启' : '关闭'}`;
+                this.setButtonState(sfxButton, this.save.sfxEnabled ? 'selected' : 'normal');
+            },
+            THEME.SILVER_BLUE
+        );
+        const sfxLabel = this.createLabel(
+            sfxButton.node,
+            `音效（SFX）：${this.save.sfxEnabled ? '开启' : '关闭'}`,
+            0,
+            0,
+            18,
+            THEME.TEXT_WARM_WHITE
+        );
+        this.setButtonState(sfxButton, this.save.sfxEnabled ? 'selected' : 'normal');
 
         const feedbackButton = this.createStyledButton(
-            panel, 'FeedbackToggle', 0, 5, 420, 76,
+            panel, 'FeedbackToggle', 0, -45, 420, 68,
             () => {
                 this.save.reduceScreenShakeAndFlash = !this.save.reduceScreenShakeAndFlash;
                 this.savePersistentData();
@@ -2772,7 +3238,7 @@ export class GamePrototype extends Component {
         this.setButtonState(feedbackButton, this.save.reduceScreenShakeAndFlash ? 'selected' : 'normal');
 
         const notice = this.createStyledButton(
-            panel, 'ViewHealthNotice', 0, -95, 420, 76,
+            panel, 'ViewHealthNotice', 0, -130, 420, 68,
             () => this.openHealthNotice(true),
             THEME.ALLY_GREEN
         );
@@ -3196,6 +3662,7 @@ export class GamePrototype extends Component {
         this.save.signInDays++;
         this.save.lastSignInDate = today;
         this.save.gold += reward;
+        this.playSfx('sfx_coin_collect', { cooldown: 0.06, volume: 0.6 });
         this.savePersistentData();
         this.refreshMainMenuUI();
         this.closeModal();
@@ -3265,6 +3732,7 @@ export class GamePrototype extends Component {
         if (this.save.dailyClaimed[index] || this.getDailyTaskProgress(index) < task.target) return;
         this.save.dailyClaimed[index] = true;
         this.save.gold += task.reward;
+        this.playSfx('sfx_coin_collect', { cooldown: 0.06, volume: 0.6 });
         this.savePersistentData();
         this.refreshMainMenuUI();
         this.closeModal();
@@ -3514,6 +3982,7 @@ export class GamePrototype extends Component {
             this.save.equippedWeapon = this.save.equippedWeapon === 'blade' ? 'shotgun' : 'blade';
         }
         this.weapon = this.save.equippedWeapon;
+        this.playSfx('sfx_upgrade', { cooldown: 0.08, volume: 0.9, fallback: () => this.sound.playUpgrade() });
         if (this.sceneMode === 'battle' && this.hero?.node?.isValid) this.drawHero();
         this.recordDailyTaskProgress('upgrades');
         this.savePersistentData();
@@ -3551,6 +4020,7 @@ export class GamePrototype extends Component {
         else if (type === 'attack') this.save.attackLevel++;
         else if (type === 'weapon') this.save.weaponLevel++;
         else this.save.skillPowerLevel++;
+        this.playSfx('sfx_upgrade', { cooldown: 0.08, volume: 0.9, fallback: () => this.sound.playUpgrade() });
         this.recordDailyTaskProgress('upgrades');
         this.savePersistentData();
         if (type === 'health' && this.sceneMode === 'battle' && this.hero?.node?.isValid) {
@@ -3874,14 +4344,20 @@ export class GamePrototype extends Component {
             this.WALK_PROFILES[type],
             -22
         );
-        this.soldiers.push({ type, x, yOffset, hp: cfg.hp, maxHp: cfg.hp, bufferHp: cfg.hp, attackCd: 0.25, node, body, bar, anim });
-        this.sound.playBuild();
+        this.soldiers.push({
+            type, x, yOffset, hp: cfg.hp, maxHp: cfg.hp, bufferHp: cfg.hp,
+            attackCd: 0.25, node, body, bar, anim,
+            animFrameTimer: 0, animFrameIndex: 0
+        });
+        this.sortUnitDepth();
+        this.playSfx('sfx_summon', { cooldown: 0.06, volume: 0.8, fallback: () => this.sound.playBuild() });
         this.refreshCurrencyUI('silver');
     }
 
     private onBattlefieldTouch(event: EventTouch) {
         if (this.isGameOver || this.modalOpen || this.hero.reviveTimer > 0) return;
         this.sound.unlock();
+        this.handleAudioUserInteraction();
         const switchedFromAuto = this.heroAutoMove;
         if (switchedFromAuto) {
             this.heroAutoMove = false;
@@ -3912,7 +4388,7 @@ export class GamePrototype extends Component {
         this.hero.maxHp += 38;
         this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + 48);
         this.hero.bufferHp = Math.max(this.hero.bufferHp, this.hero.hp);
-        this.sound.playUpgrade();
+        this.playSfx('sfx_upgrade', { cooldown: 0.08, volume: 0.9, fallback: () => this.sound.playUpgrade() });
         this.drawHeroHp();
         this.createShockwave();
         this.refreshCurrencyUI('silver');
@@ -3928,9 +4404,9 @@ export class GamePrototype extends Component {
         g.stroke();
         for (const enemy of [...this.enemies]) {
             if (Math.abs(enemy.x - this.hero.x) <= 235) {
-                enemy.x = Math.min(350, enemy.x + 115);
+                enemy.x = Math.min(ENEMY_SPAWN_X, enemy.x + 115);
                 this.damageEnemy(enemy, 42 + this.hero.level * 6, true, true);
-                if (this.enemies.includes(enemy)) enemy.node.setPosition(enemy.x, this.LANE_Y);
+                if (this.enemies.includes(enemy)) enemy.node.setPosition(enemy.x, this.LANE_Y + enemy.yOffset);
             }
         }
         tween(ring)
@@ -3938,7 +4414,7 @@ export class GamePrototype extends Component {
             .call(() => { if (ring.isValid) ring.destroy(); })
             .start();
         this.triggerScreenShake(0.4);
-        this.sound.playCatapultSplash();
+        this.playSfx('sfx_skill_fire', { key: 'shockwave', cooldown: 0.1, volume: 0.75, fallback: () => this.sound.playCatapultSplash() });
     }
 
     private openRoguelikeUpgradeModal() {
@@ -4055,7 +4531,7 @@ export class GamePrototype extends Component {
     private toggleWeapon() {
         if (this.isGameOver || this.modalOpen) return;
         if (!this.save.bladeUnlocked) {
-            this.openCamp();
+            this.showMessage('需在营地解锁烈焰大刀后才能切换', new Color(255, 211, 110));
             return;
         }
         this.weapon = this.weapon === 'shotgun' ? 'blade' : 'shotgun';
@@ -4069,16 +4545,18 @@ export class GamePrototype extends Component {
     private castSkill(skill: SkillType | null) {
         if (this.isGameOver || this.modalOpen) return;
         if (!skill) {
-            this.openCamp();
+            this.showMessage('需在营地装配技能', new Color(180, 196, 205));
             return;
         }
         if (!this.isSkillUnlocked(skill) || this.skillCooldowns[skill] > 0) return;
         this.suppressUnitWalkPose(this.hero.anim, 0.36);
+        const direction = this.hero.facingRight ? 1 : -1;
+        const weaponCastStyle: AttackAnimStyle = this.weapon === 'blade' ? 'blade' : 'shotgun';
         const skillDamage = (damage: number) =>
             damage * (1 + this.save.skillPowerLevel * 0.16) *
             (1 + this.roguelikeUpgradeStacks.skillMastery * 0.2);
         if (skill === 'shotgunBlast') {
-            const direction = this.hero.facingRight ? 1 : -1;
+            this.triggerUnitAttack(this.hero.anim, 'shotgun', 0.28, direction);
             for (let i = -2; i <= 2; i++) {
                 this.spawnProjectile(
                     this.hero.x + direction * 24,
@@ -4090,33 +4568,61 @@ export class GamePrototype extends Component {
                     0
                 );
             }
-            this.sound.playCatapultSplash();
+            this.playShotgunBlastVfx(this.hero.x + direction * 26, this.LANE_Y + 4, direction);
+            this.playSfx('sfx_shotgun', { fallback: () => this.sound.playCatapultSplash() });
             this.showMessage('散弹轰击！', new Color(255, 209, 113));
         } else if (skill === 'arrowRain') {
+            this.triggerUnitAttack(this.hero.anim, weaponCastStyle, 0.28, direction);
+            const targetXs: number[] = [];
             for (const enemy of [...this.enemies]) {
-                if (Math.abs(enemy.x - this.hero.x) < 330) this.damageEnemy(enemy, skillDamage(48));
+                if (Math.abs(enemy.x - this.hero.x) < 330) {
+                    targetXs.push(enemy.x);
+                    this.damageEnemy(enemy, skillDamage(48));
+                }
             }
-            this.sound.playHeroVolley();
+            this.playArrowRainVfx(this.hero.x, direction, targetXs);
+            this.playSfx('sfx_skill_arrow', { fallback: () => this.sound.playHeroVolley() });
             this.showMessage('箭雨落下！', new Color(255, 231, 119));
         } else if (skill === 'iceRing') {
+            this.triggerUnitAttack(this.hero.anim, weaponCastStyle, 0.28, direction);
+            const affectedEnemies: EnemyData[] = [];
             for (const enemy of [...this.enemies]) {
                 if (Math.abs(enemy.x - this.hero.x) < 205) {
                     enemy.slowTimer = Math.max(enemy.slowTimer, 3.8);
                     this.damageEnemy(enemy, skillDamage(34));
+                    if (this.enemies.indexOf(enemy) >= 0) affectedEnemies.push(enemy);
                 }
             }
-            this.sound.playIceHit();
+            this.playIceRingVfx(this.hero.x, affectedEnemies);
+            this.playSfx('sfx_skill_ice', { fallback: () => this.sound.playIceHit() });
             this.showMessage('冰环冻结敌军！', new Color(135, 223, 255));
         } else if (skill === 'kingHorn') {
+            this.triggerUnitAttack(this.hero.anim, weaponCastStyle, 0.28, direction);
             this.hornTimer = 8 * (1 + this.save.skillPowerLevel * 0.1);
-            this.sound.playHeroVolley();
+            this.playKingHornVfx();
+            this.syncKingHornBuffAuras(0);
+            this.duckBgm(1.0);
+            this.playSfx('sfx_skill_horn', { fallback: () => this.sound.playHeroVolley() });
             this.showMessage('王者号角：全军奋起！', new Color(255, 221, 100));
         } else if (skill === 'firewave') {
-            const direction = this.hero.facingRight ? 1 : -1;
-            this.spawnProjectile(this.hero.x + direction * 25, this.LANE_Y, direction * 570, 0, skillDamage(72), true, 4.5);
-            this.sound.playMeteor();
+            this.triggerUnitAttack(this.hero.anim, 'bladeWave', 0.32, direction);
+            this.playFirewaveCastFlash(this.hero.x + direction * 20, this.LANE_Y + 4, direction);
+            this.spawnProjectile(
+                this.hero.x + direction * 25,
+                this.LANE_Y,
+                direction * 570,
+                0,
+                skillDamage(72),
+                true,
+                4.5,
+                0,
+                'enemy',
+                'firewave'
+            );
+            this.playSfx('sfx_skill_fire', { fallback: () => this.sound.playMeteor() });
             this.showMessage('烈焰斩空波！', new Color(255, 137, 63));
         } else {
+            this.triggerUnitAttack(this.hero.anim, 'blade', 0.32, direction);
             for (const enemy of [...this.enemies]) {
                 this.damageEnemy(enemy, skillDamage(68), false, true);
                 if (this.enemies.includes(enemy)) {
@@ -4125,13 +4631,590 @@ export class GamePrototype extends Component {
                     this.drawEnemyBar(enemy);
                 }
             }
-            this.sound.playMeteor();
+            this.playInfernoVfx();
+            this.duckBgm(1.0);
+            this.playSfx('sfx_skill_fire', { fallback: () => this.sound.playMeteor() });
             this.showMessage('业火焚城！', new Color(255, 99, 50));
         }
         this.triggerScreenShake(skill === 'firewave' || skill === 'inferno' ? 0.85 : 0.4);
         this.skillCooldowns[skill] = this.getSkillCooldown(skill);
         this.uiTimer = 0.15;
         this.refreshSkillCooldowns(new Set([skill]));
+    }
+
+    private playShotgunBlastVfx(x: number, y: number, dir: number) {
+        if (!this.world?.isValid) return;
+        const reduced = this.save.reduceScreenShakeAndFlash;
+        // 强化版枪口火光
+        const flash = this.registerSkillVfxNode(this.createNode(this.world, 'ShotgunBlastFlash', x, y));
+        const flashOp = flash.addComponent(UIOpacity);
+        flashOp.opacity = reduced ? 175 : 245;
+        const fg = flash.addComponent(Graphics);
+        fg.fillColor = new Color(255, 148, 42, 160);
+        fg.circle(dir * 6, 0, 20);
+        fg.fill();
+        fg.fillColor = new Color(THEME.HIGHLIGHT_GOLD.r, THEME.HIGHLIGHT_GOLD.g, THEME.HIGHLIGHT_GOLD.b, 235);
+        fg.circle(dir * 3, 0, 12);
+        fg.fill();
+        fg.strokeColor = THEME.TEXT_WARM_WHITE;
+        fg.lineWidth = 3;
+        const rays = [
+            [36, 15],
+            [42, 7],
+            [46, 0],
+            [42, -7],
+            [36, -15]
+        ];
+        for (const [rx, ry] of rays) {
+            fg.moveTo(0, 0);
+            fg.lineTo(dir * rx, ry);
+        }
+        fg.stroke();
+        flash.setScale(0.7, 0.7, 1);
+        const flashDur = this.getVfxDuration(0.16);
+        tween(flash)
+            .to(flashDur, { scale: new Vec3(1.85, 1.85, 1) }, { easing: 'quadOut' })
+            .call(() => this.cleanupSkillVfxNode(flash))
+            .start();
+        tween(flashOp)
+            .to(flashDur, { opacity: 0 }, { easing: 'quadIn' })
+            .start();
+
+        // 扇形橙金色冲击波弧线
+        const wave = this.registerSkillVfxNode(this.createNode(this.world, 'ShotgunBlastWave', x + dir * 8, y));
+        const waveOp = wave.addComponent(UIOpacity);
+        waveOp.opacity = reduced ? 170 : 235;
+        const wg = wave.addComponent(Graphics);
+        const startAngle = dir >= 0 ? -0.66 : Math.PI - 0.66;
+        const endAngle = dir >= 0 ? 0.66 : Math.PI + 0.66;
+        wg.strokeColor = new Color(255, 128, 42, 225);
+        wg.lineWidth = 7;
+        wg.arc(0, 0, 34, startAngle, endAngle, false);
+        wg.stroke();
+        wg.strokeColor = new Color(THEME.HIGHLIGHT_GOLD.r, THEME.HIGHLIGHT_GOLD.g, THEME.HIGHLIGHT_GOLD.b, 240);
+        wg.lineWidth = 3.5;
+        wg.arc(0, 0, 26, startAngle * 0.85 + (dir < 0 ? Math.PI * 0.15 : 0), endAngle * 0.85 + (dir < 0 ? Math.PI * 0.15 : 0), false);
+        wg.stroke();
+        wave.setScale(0.65, 0.65, 1);
+        const waveDur = this.getVfxDuration(0.22);
+        tween(wave)
+            .to(
+                waveDur,
+                {
+                    position: new Vec3(x + dir * 42, y, 0),
+                    scale: new Vec3(2.25, 2.25, 1)
+                },
+                { easing: 'quadOut' }
+            )
+            .call(() => this.cleanupSkillVfxNode(wave))
+            .start();
+        tween(waveOp)
+            .to(waveDur, { opacity: 0 }, { easing: 'quadIn' })
+            .start();
+    }
+
+    private playArrowRainVfx(centerX: number, dir: number, targetXs: number[]) {
+        if (!this.world?.isValid) return;
+        const arrowCount = 12;
+        const landXs: number[] = [];
+        const clampedTargets = targetXs
+            .filter(tx => Math.abs(tx - centerX) <= 330)
+            .slice(0, Math.min(6, arrowCount));
+        landXs.push(...clampedTargets);
+        const minX = Math.max(BATTLEFIELD_LEFT + 30, centerX + (dir >= 0 ? -40 : -320));
+        const maxX = Math.min(BATTLEFIELD_RIGHT - 30, centerX + (dir >= 0 ? 320 : 40));
+        const remain = arrowCount - landXs.length;
+        for (let i = 0; i < remain; i++) {
+            const t = remain <= 1 ? 0.5 : i / (remain - 1);
+            const jitter = (Math.random() - 0.5) * 38;
+            landXs.push(Math.max(BATTLEFIELD_LEFT + 24, Math.min(BATTLEFIELD_RIGHT - 24, minX + (maxX - minX) * t + jitter)));
+        }
+
+        const reduced = this.save.reduceScreenShakeAndFlash;
+        landXs.forEach((landX, idx) => {
+            const landY = this.LANE_Y + (Math.random() - 0.5) * 30;
+            const startX = landX - dir * (95 + Math.random() * 35);
+            const startY = this.LANE_Y + 330 + Math.random() * 75;
+            const arrow = this.registerSkillVfxNode(this.createNode(this.world, 'ArrowRainBolt', startX, startY));
+            const arrowOp = arrow.addComponent(UIOpacity);
+            arrowOp.opacity = 0;
+            const g = arrow.addComponent(Graphics);
+            // 绿金光尾
+            g.strokeColor = new Color(THEME.ALLY_GREEN.r, THEME.ALLY_GREEN.g, THEME.ALLY_GREEN.b, 220);
+            g.lineWidth = 4.5;
+            g.moveTo(-26, 0);
+            g.lineTo(6, 0);
+            g.stroke();
+            // 亮金箭杆
+            g.strokeColor = new Color(THEME.HIGHLIGHT_GOLD.r, THEME.HIGHLIGHT_GOLD.g, THEME.HIGHLIGHT_GOLD.b, 250);
+            g.lineWidth = 2.2;
+            g.moveTo(-18, 0);
+            g.lineTo(12, 0);
+            g.stroke();
+            // 亮白锐利箭头
+            g.fillColor = THEME.TEXT_WARM_WHITE;
+            g.moveTo(15, 0);
+            g.lineTo(6, 4.5);
+            g.lineTo(8, 0);
+            g.lineTo(6, -4.5);
+            g.close();
+            g.fill();
+
+            arrow.angle = Math.atan2(landY - startY, landX - startX) * 180 / Math.PI;
+            const delay = this.getVfxDuration(idx * 0.022 + Math.random() * 0.03);
+            const fallDur = this.getVfxDuration(0.18 + Math.random() * 0.05);
+            tween(arrowOp)
+                .delay(delay)
+                .to(this.getVfxDuration(0.03), { opacity: reduced ? 190 : 255 })
+                .start();
+            tween(arrow)
+                .delay(delay)
+                .to(fallDur, { position: new Vec3(landX, landY, 0) }, { easing: 'quadIn' })
+                .call(() => {
+                    const shouldImpact = arrow.isValid && this.sceneMode === 'battle';
+                    this.cleanupSkillVfxNode(arrow);
+                    if (shouldImpact) this.playArrowImpactRing(landX, landY);
+                })
+                .start();
+        });
+    }
+
+    private playArrowImpactRing(x: number, y: number) {
+        if (!this.world?.isValid) return;
+        const ring = this.registerSkillVfxNode(this.createNode(this.world, 'ArrowRainImpact', x, y));
+        const op = ring.addComponent(UIOpacity);
+        op.opacity = this.save.reduceScreenShakeAndFlash ? 165 : 230;
+        const g = ring.addComponent(Graphics);
+        g.strokeColor = new Color(THEME.ALLY_GREEN.r, THEME.ALLY_GREEN.g, THEME.ALLY_GREEN.b, 235);
+        g.lineWidth = 3;
+        g.ellipse(0, 0, 14, 7);
+        g.stroke();
+        g.strokeColor = new Color(THEME.HIGHLIGHT_GOLD.r, THEME.HIGHLIGHT_GOLD.g, THEME.HIGHLIGHT_GOLD.b, 210);
+        g.lineWidth = 1.8;
+        g.ellipse(0, 0, 8, 4);
+        g.stroke();
+        ring.setScale(0.6, 0.6, 1);
+        const dur = this.getVfxDuration(0.22);
+        tween(ring)
+            .to(dur, { scale: new Vec3(2.2, 2.2, 1) }, { easing: 'quadOut' })
+            .call(() => this.cleanupSkillVfxNode(ring))
+            .start();
+        tween(op)
+            .to(dur, { opacity: 0 }, { easing: 'quadIn' })
+            .start();
+    }
+
+    private playIceRingVfx(centerX: number, affectedEnemies: EnemyData[]) {
+        if (!this.world?.isValid) return;
+        const reduced = this.save.reduceScreenShakeAndFlash;
+        // 外层冰蓝扩散环 + 8 向冰晶放射线（基础半径 52 -> 缩放 4.0 覆盖 ~208px）
+        const outer = this.registerSkillVfxNode(this.createNode(this.world, 'IceRingOuter', centerX, this.LANE_Y));
+        const outerOp = outer.addComponent(UIOpacity);
+        outerOp.opacity = reduced ? 175 : 240;
+        const og = outer.addComponent(Graphics);
+        og.fillColor = new Color(THEME.SILVER_BLUE.r, THEME.SILVER_BLUE.g, THEME.SILVER_BLUE.b, 42);
+        og.circle(0, 0, 52);
+        og.fill();
+        og.strokeColor = new Color(THEME.SILVER_BLUE.r, THEME.SILVER_BLUE.g, THEME.SILVER_BLUE.b, 245);
+        og.lineWidth = 4.5;
+        og.circle(0, 0, 52);
+        og.stroke();
+        og.strokeColor = new Color(226, 246, 255, 240);
+        og.lineWidth = 2;
+        og.circle(0, 0, 44);
+        og.stroke();
+        // 8 向冰晶/雪花放射线
+        og.strokeColor = new Color(218, 244, 255, 235);
+        og.lineWidth = 2;
+        for (let i = 0; i < 8; i++) {
+            const angle = (Math.PI * 2 * i) / 8;
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+            og.moveTo(cos * 14, sin * 14);
+            og.lineTo(cos * 54, sin * 54);
+            // 冰晶分叉
+            const bx = cos * 38;
+            const by = sin * 38;
+            const leftAngle = angle + 0.52;
+            const rightAngle = angle - 0.52;
+            og.moveTo(bx, by);
+            og.lineTo(bx + Math.cos(leftAngle) * 10, by + Math.sin(leftAngle) * 10);
+            og.moveTo(bx, by);
+            og.lineTo(bx + Math.cos(rightAngle) * 10, by + Math.sin(rightAngle) * 10);
+        }
+        og.stroke();
+        outer.setScale(0.35, 0.35, 1);
+        const outerDur = this.getVfxDuration(0.38);
+        tween(outer)
+            .to(outerDur, { scale: new Vec3(4.0, 4.0, 1) }, { easing: 'quadOut' })
+            .call(() => this.cleanupSkillVfxNode(outer))
+            .start();
+        tween(outerOp)
+            .to(outerDur, { opacity: 0 }, { easing: 'quadIn' })
+            .start();
+
+        // 内层滞后冰白霜雾环
+        const inner = this.registerSkillVfxNode(this.createNode(this.world, 'IceRingInner', centerX, this.LANE_Y));
+        const innerOp = inner.addComponent(UIOpacity);
+        innerOp.opacity = 0;
+        const ig = inner.addComponent(Graphics);
+        ig.strokeColor = new Color(230, 248, 255, 230);
+        ig.lineWidth = 3;
+        ig.circle(0, 0, 46);
+        ig.stroke();
+        inner.setScale(0.25, 0.25, 1);
+        const innerDelay = this.getVfxDuration(0.05);
+        const innerDur = this.getVfxDuration(0.32);
+        const innerFadeIn = this.getVfxDuration(0.04);
+        tween(innerOp)
+            .delay(innerDelay)
+            .to(innerFadeIn, { opacity: reduced ? 145 : 210 })
+            .to(Math.max(0.02, innerDur - innerFadeIn), { opacity: 0 }, { easing: 'quadIn' })
+            .start();
+        tween(inner)
+            .delay(innerDelay)
+            .to(innerDur, { scale: new Vec3(3.4, 3.4, 1) }, { easing: 'quadOut' })
+            .call(() => this.cleanupSkillVfxNode(inner))
+            .start();
+
+        // 受影响且仍存活的敌人冰霜包裹环
+        for (const enemy of affectedEnemies) {
+            if (!enemy.node?.isValid) continue;
+            this.playEnemyFrostWrapVfx(enemy);
+        }
+    }
+
+    private playEnemyFrostWrapVfx(enemy: EnemyData) {
+        if (!enemy.node?.isValid) return;
+        const wrap = this.registerSkillVfxNode(this.createNode(enemy.node, 'EnemyFrostWrap', 0, 10));
+        const op = wrap.addComponent(UIOpacity);
+        op.opacity = this.save.reduceScreenShakeAndFlash ? 175 : 235;
+        const g = wrap.addComponent(Graphics);
+        g.fillColor = new Color(THEME.SILVER_BLUE.r, THEME.SILVER_BLUE.g, THEME.SILVER_BLUE.b, 65);
+        g.circle(0, 0, 24);
+        g.fill();
+        g.strokeColor = new Color(185, 236, 255, 245);
+        g.lineWidth = 2.8;
+        for (let i = 0; i < 6; i++) {
+            const a = (Math.PI * 2 * i) / 6;
+            const px = Math.cos(a) * 26;
+            const py = Math.sin(a) * 26;
+            if (i === 0) g.moveTo(px, py);
+            else g.lineTo(px, py);
+        }
+        g.close();
+        g.stroke();
+        wrap.setScale(0.8, 0.8, 1);
+        const dur = this.getVfxDuration(0.45);
+        tween(wrap)
+            .to(this.getVfxDuration(0.12), { scale: new Vec3(1.18, 1.18, 1) }, { easing: 'quadOut' })
+            .to(dur - this.getVfxDuration(0.12), { scale: new Vec3(1.0, 1.0, 1) })
+            .call(() => this.cleanupSkillVfxNode(wrap))
+            .start();
+        tween(op)
+            .delay(this.getVfxDuration(0.12))
+            .to(dur - this.getVfxDuration(0.12), { opacity: 0 }, { easing: 'quadIn' })
+            .start();
+    }
+
+    private playKingHornVfx() {
+        if (!this.world?.isValid || !this.hero) return;
+        const reduced = this.save.reduceScreenShakeAndFlash;
+        const originX = this.hero.x;
+        const originY = this.LANE_Y + 8;
+        const waveConfigs = [
+            { delay: 0, baseRadius: 28, endScale: 3.1, dur: 0.44 },
+            { delay: 0.09, baseRadius: 24, endScale: 3.7, dur: 0.48 },
+            { delay: 0.18, baseRadius: 20, endScale: 4.2, dur: 0.52 }
+        ];
+        for (const cfg of waveConfigs) {
+            const wave = this.registerSkillVfxNode(this.createNode(this.world, 'KingHornWave', originX, originY));
+            const op = wave.addComponent(UIOpacity);
+            op.opacity = 0;
+            const g = wave.addComponent(Graphics);
+            g.strokeColor = new Color(THEME.HIGHLIGHT_GOLD.r, THEME.HIGHLIGHT_GOLD.g, THEME.HIGHLIGHT_GOLD.b, 240);
+            g.lineWidth = 3.8;
+            g.circle(0, 0, cfg.baseRadius);
+            g.stroke();
+            g.strokeColor = new Color(THEME.GOLD_AMBER.r, THEME.GOLD_AMBER.g, THEME.GOLD_AMBER.b, 200);
+            g.lineWidth = 2.2;
+            g.circle(0, 0, cfg.baseRadius + 10);
+            g.stroke();
+            wave.setScale(0.55, 0.55, 1);
+            const delay = this.getVfxDuration(cfg.delay);
+            const dur = this.getVfxDuration(cfg.dur);
+            const fadeIn = this.getVfxDuration(0.05);
+            tween(op)
+                .delay(delay)
+                .to(fadeIn, { opacity: reduced ? 165 : 235 })
+                .to(Math.max(0.02, dur - fadeIn), { opacity: 0 }, { easing: 'quadIn' })
+                .start();
+            tween(wave)
+                .delay(delay)
+                .to(dur, { scale: new Vec3(cfg.endScale, cfg.endScale, 1) }, { easing: 'quadOut' })
+                .call(() => this.cleanupSkillVfxNode(wave))
+                .start();
+        }
+    }
+
+    private ensureKingHornAura(parent: Node, offsetY: number, rx: number, ry: number): Node {
+        let aura = parent.getChildByName('KingHornAura');
+        if (!aura || !aura.isValid) {
+            aura = this.createNode(parent, 'KingHornAura', 0, offsetY);
+            aura.setSiblingIndex(0);
+            aura.addComponent(UIOpacity);
+            const g = aura.addComponent(Graphics);
+            g.fillColor = new Color(THEME.GOLD_AMBER.r, THEME.GOLD_AMBER.g, THEME.GOLD_AMBER.b, 55);
+            g.ellipse(0, 0, rx, ry);
+            g.fill();
+            g.strokeColor = new Color(THEME.HIGHLIGHT_GOLD.r, THEME.HIGHLIGHT_GOLD.g, THEME.HIGHLIGHT_GOLD.b, 235);
+            g.lineWidth = 2.4;
+            g.ellipse(0, 0, rx, ry);
+            g.stroke();
+            g.strokeColor = new Color(THEME.GOLD_AMBER.r, THEME.GOLD_AMBER.g, THEME.GOLD_AMBER.b, 185);
+            g.lineWidth = 1.5;
+            g.ellipse(0, 0, rx * 0.72, ry * 0.72);
+            g.stroke();
+            // 两侧金色微光点
+            g.fillColor = THEME.HIGHLIGHT_GOLD;
+            g.circle(-rx * 0.82, 4, 2.5);
+            g.circle(rx * 0.82, 4, 2.5);
+            g.fill();
+        }
+        return aura;
+    }
+
+    private removeKingHornAura(parent: Node | null | undefined) {
+        if (!parent?.isValid) return;
+        const aura = parent.getChildByName('KingHornAura');
+        if (aura?.isValid) {
+            Tween.stopAllByTarget(aura);
+            const op = aura.getComponent(UIOpacity);
+            if (op) Tween.stopAllByTarget(op);
+            aura.destroy();
+        }
+    }
+
+    private syncKingHornBuffAuras(dt: number) {
+        const active = this.hornTimer > 0;
+        if (!active) {
+            if (this.hero?.node?.isValid) this.removeKingHornAura(this.hero.node);
+            for (const soldier of this.soldiers) {
+                if (soldier.node?.isValid) this.removeKingHornAura(soldier.node);
+            }
+            return;
+        }
+        this.hornAuraPhase += dt * 5.2;
+        const pulse = Math.sin(this.hornAuraPhase);
+        const scaleX = 1 + pulse * 0.08;
+        const scaleY = 1 + pulse * 0.06;
+        const baseOp = this.save.reduceScreenShakeAndFlash ? 145 : 210;
+        const fadeFactor = this.hornTimer < 1 ? Math.max(0.25, this.hornTimer) : 1;
+        const auraOpacity = Math.round((baseOp + pulse * 30) * fadeFactor);
+
+        if (this.hero?.node?.isValid) {
+            if (this.hero.reviveTimer <= 0 && this.hero.hp > 0) {
+                const heroAura = this.ensureKingHornAura(this.hero.node, -22, 28, 10);
+                heroAura.active = true;
+                heroAura.setScale(scaleX, scaleY, 1);
+                const op = heroAura.getComponent(UIOpacity);
+                if (op) op.opacity = auraOpacity;
+            } else {
+                const heroAura = this.hero.node.getChildByName('KingHornAura');
+                if (heroAura?.isValid) heroAura.active = false;
+            }
+        }
+        for (const soldier of this.soldiers) {
+            if (soldier.hp <= 0 || !soldier.node?.isValid) continue;
+            const soldierAura = this.ensureKingHornAura(soldier.node, -20, 22, 8);
+            soldierAura.active = true;
+            soldierAura.setScale(scaleX, scaleY, 1);
+            const op = soldierAura.getComponent(UIOpacity);
+            if (op) op.opacity = auraOpacity;
+        }
+    }
+
+    private playFirewaveCastFlash(x: number, y: number, dir: number) {
+        if (!this.world?.isValid) return;
+        const flash = this.registerSkillVfxNode(this.createNode(this.world, 'FirewaveCastFlash', x, y));
+        const op = flash.addComponent(UIOpacity);
+        op.opacity = this.save.reduceScreenShakeAndFlash ? 170 : 235;
+        const g = flash.addComponent(Graphics);
+        const startAngle = dir >= 0 ? -1.05 : Math.PI - 1.05;
+        const endAngle = dir >= 0 ? 1.05 : Math.PI + 1.05;
+        g.strokeColor = new Color(255, 86, 36, 225);
+        g.lineWidth = 8;
+        g.arc(0, 0, 32, startAngle, endAngle, false);
+        g.stroke();
+        g.strokeColor = THEME.HIGHLIGHT_GOLD;
+        g.lineWidth = 3.5;
+        g.arc(0, 0, 26, startAngle, endAngle, false);
+        g.stroke();
+        flash.setScale(0.75, 0.75, 1);
+        const dur = this.getVfxDuration(0.18);
+        tween(flash)
+            .to(dur, { position: new Vec3(x + dir * 22, y, 0), scale: new Vec3(1.45, 1.45, 1) }, { easing: 'quadOut' })
+            .call(() => this.cleanupSkillVfxNode(flash))
+            .start();
+        tween(op)
+            .to(dur, { opacity: 0 }, { easing: 'quadIn' })
+            .start();
+    }
+
+    private playInfernoVfx() {
+        if (!this.world?.isValid) return;
+        this.playInfernoScreenFlash();
+
+        const viewCenterX = -this.cameraX;
+        const minX = Math.max(BATTLEFIELD_LEFT + 40, viewCenterX - 300);
+        const maxX = Math.min(BATTLEFIELD_RIGHT - 40, viewCenterX + 300);
+        const pillarCount = 7;
+        const pillarXs: number[] = [];
+        for (const enemy of this.enemies) {
+            if (enemy.x >= minX && enemy.x <= maxX && pillarXs.length < 4) {
+                if (pillarXs.every(px => Math.abs(px - enemy.x) > 55)) {
+                    pillarXs.push(enemy.x);
+                }
+            }
+        }
+        const remain = pillarCount - pillarXs.length;
+        for (let i = 0; i < remain; i++) {
+            const t = remain <= 1 ? 0.5 : i / (remain - 1);
+            const jitter = (Math.random() - 0.5) * 42;
+            const px = Math.max(minX, Math.min(maxX, minX + (maxX - minX) * t + jitter));
+            pillarXs.push(px);
+        }
+
+        pillarXs.forEach((px, idx) => {
+            const delay = idx * 0.045 + Math.random() * 0.03;
+            this.playInfernoPillar(px, this.LANE_Y - 14, delay);
+        });
+
+        const emberCount = 4;
+        for (let i = 0; i < emberCount; i++) {
+            const t = (i + 0.5) / emberCount;
+            const ex = minX + (maxX - minX) * t + (Math.random() - 0.5) * 35;
+            this.playInfernoGroundEmber(ex, this.LANE_Y - 18, i * 0.055);
+        }
+    }
+
+    private playInfernoScreenFlash() {
+        if (!this.gameRoot?.isValid || !this.world?.isValid) return;
+        const reduced = this.save.reduceScreenShakeAndFlash;
+        const flash = this.registerSkillVfxNode(this.createNode(this.gameRoot, 'InfernoScreenFlash', 0, 0));
+        flash.setSiblingIndex(this.world.getSiblingIndex() + 1);
+        const op = flash.addComponent(UIOpacity);
+        op.opacity = 0;
+        const g = flash.addComponent(Graphics);
+        g.fillColor = new Color(255, 86, 36, 255);
+        g.rect(-360, -640, 720, 1280);
+        g.fill();
+        const peakOpacity = reduced ? 26 : 96;
+        const riseDur = this.getVfxDuration(0.08);
+        const fadeDur = this.getVfxDuration(reduced ? 0.24 : 0.34);
+        tween(op)
+            .to(riseDur, { opacity: peakOpacity }, { easing: 'quadOut' })
+            .to(fadeDur, { opacity: 0 }, { easing: 'quadIn' })
+            .call(() => this.cleanupSkillVfxNode(flash))
+            .start();
+    }
+
+    private playInfernoPillar(x: number, y: number, baseDelay: number) {
+        if (!this.world?.isValid) return;
+        const reduced = this.save.reduceScreenShakeAndFlash;
+        const pillar = this.registerSkillVfxNode(this.createNode(this.world, 'InfernoPillar', x, y));
+        const op = pillar.addComponent(UIOpacity);
+        op.opacity = 0;
+        const g = pillar.addComponent(Graphics);
+        // 底部爆发火圈
+        g.fillColor = new Color(235, 62, 26, 145);
+        g.ellipse(0, 0, 36, 13);
+        g.fill();
+        // 外层赤红火焰柱
+        g.fillColor = new Color(228, 56, 24, 190);
+        g.moveTo(-24, 0);
+        g.lineTo(-14, 145);
+        g.lineTo(0, 195);
+        g.lineTo(14, 145);
+        g.lineTo(24, 0);
+        g.close();
+        g.fill();
+        // 中层炽橙火柱
+        g.fillColor = new Color(255, 134, 38, 225);
+        g.moveTo(-15, 0);
+        g.lineTo(-8, 125);
+        g.lineTo(0, 168);
+        g.lineTo(8, 125);
+        g.lineTo(15, 0);
+        g.close();
+        g.fill();
+        // 内层亮金火芯与爆发火球
+        g.fillColor = new Color(THEME.HIGHLIGHT_GOLD.r, THEME.HIGHLIGHT_GOLD.g, THEME.HIGHLIGHT_GOLD.b, 245);
+        g.circle(0, 26, 14);
+        g.fill();
+        g.moveTo(-7, 6);
+        g.lineTo(0, 128);
+        g.lineTo(7, 6);
+        g.close();
+        g.fill();
+
+        pillar.setScale(0.75, 0.25, 1);
+        const delay = this.getVfxDuration(baseDelay);
+        const riseDur = this.getVfxDuration(0.14);
+        const fadeDur = this.getVfxDuration(0.32);
+        tween(op)
+            .delay(delay)
+            .to(this.getVfxDuration(0.05), { opacity: reduced ? 175 : 240 })
+            .delay(this.getVfxDuration(0.09))
+            .to(fadeDur, { opacity: 0 }, { easing: 'quadIn' })
+            .start();
+        tween(pillar)
+            .delay(delay)
+            .to(riseDur, { scale: new Vec3(1.15, 1.35, 1) }, { easing: 'quadOut' })
+            .to(fadeDur, { scale: new Vec3(0.85, 1.48, 1) }, { easing: 'quadIn' })
+            .call(() => this.cleanupSkillVfxNode(pillar))
+            .start();
+    }
+
+    private playInfernoGroundEmber(x: number, y: number, baseDelay: number) {
+        if (!this.world?.isValid) return;
+        const reduced = this.save.reduceScreenShakeAndFlash;
+        const ember = this.registerSkillVfxNode(this.createNode(this.world, 'InfernoGroundEmber', x, y));
+        const op = ember.addComponent(UIOpacity);
+        op.opacity = 0;
+        const g = ember.addComponent(Graphics);
+        g.fillColor = new Color(210, 52, 22, 70);
+        g.ellipse(0, 0, 42, 14);
+        g.fill();
+        g.strokeColor = new Color(255, 108, 36, 230);
+        g.lineWidth = 3.5;
+        g.ellipse(0, 0, 42, 14);
+        g.stroke();
+        g.strokeColor = new Color(THEME.HIGHLIGHT_GOLD.r, THEME.HIGHLIGHT_GOLD.g, THEME.HIGHLIGHT_GOLD.b, 220);
+        g.lineWidth = 2;
+        g.ellipse(0, 0, 26, 9);
+        g.stroke();
+        // 跃动余烬火星
+        g.fillColor = THEME.GOLD_AMBER;
+        g.circle(-22, 14, 3);
+        g.circle(18, 20, 2.5);
+        g.circle(4, 28, 2.5);
+        g.fill();
+
+        ember.setScale(0.45, 0.45, 1);
+        const delay = this.getVfxDuration(baseDelay);
+        const dur = this.getVfxDuration(0.55);
+        const fadeIn = this.getVfxDuration(0.06);
+        tween(op)
+            .delay(delay)
+            .to(fadeIn, { opacity: reduced ? 160 : 225 })
+            .to(Math.max(0.02, dur - fadeIn), { opacity: 0 }, { easing: 'quadIn' })
+            .start();
+        tween(ember)
+            .delay(delay)
+            .to(dur, { scale: new Vec3(2.1, 1.75, 1) }, { easing: 'quadOut' })
+            .call(() => this.cleanupSkillVfxNode(ember))
+            .start();
     }
 
     private getSkillCooldown(skill: SkillType): number {
@@ -4147,7 +5230,9 @@ export class GamePrototype extends Component {
         }
         this.updateScreenShake(dt);
         const frameDt = Math.min(dt, 0.05);
+        this.updateGateAttackAlert(frameDt);
         if (this.isGameOver || this.modalOpen) {
+            this.updateBattleCamera(frameDt);
             this.updateFootDustParticles(frameDt);
             return;
         }
@@ -4173,15 +5258,23 @@ export class GamePrototype extends Component {
         }
         if (expiredCooldowns.size > 0) this.refreshSkillCooldowns(expiredCooldowns);
         this.hornTimer = Math.max(0, this.hornTimer - safeDt);
+        this.syncKingHornBuffAuras(safeDt);
         this.updateWave(safeDt);
         this.updateHero(safeDt);
+        this.updateBattleCamera(safeDt);
         this.updateSoldiers(safeDt);
         this.updateProjectiles(safeDt);
         this.updateEnemies(safeDt);
+        this.updateFlyingCurrencies(frameDt);
         this.updateSilverDrops(safeDt);
         this.updateBufferBars(safeDt);
         this.updateAllUnitAnims(safeDt);
         this.updateFootDustParticles(safeDt);
+        this.battleLineTimer -= safeDt;
+        if (this.battleLineTimer <= 0) {
+            this.battleLineTimer = 0.12;
+            this.refreshBattleLineUI();
+        }
         if (activeCooldowns.size > 0) {
             this.uiTimer -= safeDt;
             if (this.uiTimer <= 0) {
@@ -4238,6 +5331,8 @@ export class GamePrototype extends Component {
                 if (boss) {
                     this.showMessage(`Boss 来袭：第 ${this.currentStage} 关`, THEME.ENEMY_RED);
                     this.triggerScreenShake(0.9);
+                    this.duckBgm(1.0);
+                    this.playSfx('sfx_boss_warn', { cooldown: 1.0, volume: 1.0 });
                 }
             }
             return;
@@ -4336,7 +5431,9 @@ export class GamePrototype extends Component {
         this.resultNode.active = true;
         this.refreshCurrencyUI();
         this.refreshStageProgressUI();
-        this.sound.playVictory();
+        this.setBgm(null);
+        if (this.victoryClip) this.playStinger(this.victoryClip);
+        else this.sound.playVictory();
     }
 
     private claimStageDoubleReward() {
@@ -4485,6 +5582,7 @@ export class GamePrototype extends Component {
                     if (distance <= 115) {
                         hero.combo = (hero.combo + 1) % 3;
                         this.triggerUnitAttack(hero.anim, 'punch', 0.20, atkDir);
+                        this.playSfx('sfx_punch', { key: 'hero_punch', cooldown: 0.08, volume: 0.85, worldX: this.hero.x });
                         this.damageEnemy(target, this.getHeroDamage(25 + hero.level * 6));
                         this.applyHeroKnockback(target, this.HERO_PUNCH_KNOCKBACK);
                         hero.attackCd = 0.24;
@@ -4501,7 +5599,8 @@ export class GamePrototype extends Component {
                 this.heroCombatStance = distance <= 145 * rangeMultiplier ? 'melee' : 'ranged';
                 if (hero.attackCd <= 0) {
                     if (distance <= 145 * rangeMultiplier) {
-                        this.triggerUnitAttack(hero.anim, 'blade', 0.30, atkDir);
+                        hero.bladeSlashHorizontal = !hero.bladeSlashHorizontal;
+                        this.triggerUnitAttack(hero.anim, 'blade', 0.34, atkDir);
                         this.fireBladeCombo(target);
                     } else if (distance <= 340 * rangeMultiplier) {
                         this.triggerUnitAttack(hero.anim, 'bladeWave', 0.26, atkDir);
@@ -4554,7 +5653,7 @@ export class GamePrototype extends Component {
                 knockback
             );
         }
-        this.sound.playHeroVolley();
+        this.playSfx('sfx_shotgun', { key: 'hero_shotgun', cooldown: 0.08, volume: 0.9, worldX: this.hero.x, fallback: () => this.sound.playHeroVolley() });
     }
 
     private fireBladeWave(targetX: number) {
@@ -4568,12 +5667,13 @@ export class GamePrototype extends Component {
             true,
             2.2
         );
-        this.sound.playHeroVolley();
+        this.playSfx('sfx_skill_fire', { key: 'hero_blade_wave', cooldown: 0.08, volume: 0.85, worldX: this.hero.x, fallback: () => this.sound.playHeroVolley() });
     }
 
     private fireBladeCombo(target: EnemyData) {
         const hero = this.hero;
         hero.combo = (hero.combo + 1) % 3;
+        this.playSfx('sfx_blade_slash', { key: 'hero_blade', cooldown: 0.08, volume: 0.95, worldX: this.hero.x });
         const direction = target.x >= hero.x ? 1 : -1;
         const damages = [32, 42, 58];
         const rangeMultiplier = this.getBladeRangeMultiplier();
@@ -4649,7 +5749,7 @@ export class GamePrototype extends Component {
 
     private drawEnemyStrikeEffect(enemy: EnemyData) {
         const reach = Math.min(40, Math.max(20, enemy.attackRange * 0.4));
-        const arc = this.createNode(this.world, 'EnemyStrikeArc', enemy.x - reach * 0.85, this.LANE_Y);
+        const arc = this.createNode(this.world, 'EnemyStrikeArc', enemy.x - reach * 0.85, this.LANE_Y + enemy.yOffset);
         const g = arc.addComponent(Graphics);
         g.strokeColor = enemy.boss ? THEME.HIGHLIGHT_GOLD : THEME.ENEMY_RED;
         g.lineWidth = enemy.boss ? 7 : 4.5;
@@ -4704,7 +5804,7 @@ export class GamePrototype extends Component {
             const target = this.findSoldierTarget(soldier);
             if (!target || target.x - soldier.x > cfg.range) {
                 const prevX = soldier.x;
-                soldier.x = Math.min(310, soldier.x + cfg.speed * dt);
+                soldier.x = Math.min(BATTLEFIELD_RIGHT - 140, soldier.x + cfg.speed * dt);
                 soldier.node.setPosition(soldier.x, y);
                 this.setUnitMoving(soldier.anim, soldier.x - prevX > 0.01, 1, 1);
                 continue;
@@ -4718,8 +5818,10 @@ export class GamePrototype extends Component {
                 this.triggerUnitAttack(soldier.anim, 'bowShot', 0.30, 1);
                 this.drawBowFlash(soldier);
                 this.spawnProjectile(soldier.x + 16, y, 520, 0, cfg.damage, false, 0);
+                this.playSfx('sfx_skill_arrow', { key: 'soldier_arrow', cooldown: 0.14, volume: 0.35, worldX: soldier.x });
             } else if (soldier.type === 'spearman') {
                 this.triggerUnitAttack(soldier.anim, 'spearThrust', 0.26, 1);
+                this.playSfx('sfx_punch', { key: 'soldier_melee', cooldown: 0.12, volume: 0.4, worldX: soldier.x });
                 for (const enemy of [...this.enemies]) {
                     if (enemy.x >= target.x - 20 && enemy.x <= target.x + 42) {
                         this.damageEnemy(enemy, cfg.damage * (enemy.elite ? 1.35 : 1), true);
@@ -4728,26 +5830,29 @@ export class GamePrototype extends Component {
                 this.drawSoldierStrike(soldier, new Color(155, 225, 242));
             } else if (soldier.type === 'heavy') {
                 this.triggerUnitAttack(soldier.anim, 'heavySmash', 0.34, 1);
+                this.playSfx('sfx_punch', { key: 'soldier_melee', cooldown: 0.12, volume: 0.4, worldX: soldier.x });
                 for (const enemy of [...this.enemies]) {
                     if (Math.abs(enemy.x - target.x) <= 78) this.damageEnemy(enemy, cfg.damage * 0.72);
                 }
                 this.drawSoldierStrike(soldier, new Color(210, 220, 225));
             } else if (soldier.type === 'knight') {
                 this.triggerUnitAttack(soldier.anim, 'knightCharge', 0.32, 1);
+                this.playSfx('sfx_punch', { key: 'soldier_melee', cooldown: 0.12, volume: 0.4, worldX: soldier.x });
                 soldier.x = Math.max(soldier.x, target.x - 56);
                 soldier.node.setPosition(soldier.x, y);
                 this.damageEnemy(target, cfg.damage * 1.7, true, true);
                 if (this.enemies.includes(target)) {
-                    target.x = Math.min(350, target.x + 48);
-                    target.node.setPosition(target.x, this.LANE_Y);
+                    target.x = Math.min(ENEMY_SPAWN_X, target.x + 48);
+                    target.node.setPosition(target.x, this.LANE_Y + target.yOffset);
                 }
                 this.drawSoldierStrike(soldier, new Color(255, 209, 90));
             } else {
                 this.triggerUnitAttack(soldier.anim, 'infantrySlash', 0.24, 1);
+                this.playSfx('sfx_punch', { key: 'soldier_melee', cooldown: 0.12, volume: 0.4, worldX: soldier.x });
                 this.damageEnemy(target, cfg.damage);
                 if (this.enemies.includes(target)) {
-                    target.x = Math.min(350, target.x + 4);
-                    target.node.setPosition(target.x, this.LANE_Y);
+                    target.x = Math.min(ENEMY_SPAWN_X, target.x + 4);
+                    target.node.setPosition(target.x, this.LANE_Y + target.yOffset);
                 }
                 this.drawSoldierStrike(soldier, cfg.color);
             }
@@ -4796,17 +5901,7 @@ export class GamePrototype extends Component {
         tween(mark).to(0.12, { scale: new Vec3(1.5, 1.5, 1) }).call(() => { if (mark.isValid) mark.destroy(); }).start();
     }
 
-    private createEnemy(elite: boolean, boss = false) {
-        const x = 352;
-        const availableTypes = ENEMY_TYPES.filter(type =>
-            this.endlessMode || ENEMY_CONFIG[type].unlockStage <= this.currentStage
-        );
-        const type = boss
-            ? availableTypes[availableTypes.length - 1]
-            : availableTypes[Math.floor(Math.random() * availableTypes.length)];
-        const config = ENEMY_CONFIG[type];
-        const node = this.createNode(this.world, boss ? 'BossEnemy' : elite ? 'EliteEnemy' : `Enemy_${type}`, x, this.LANE_Y);
-        const body = this.createNode(node, 'Body');
+    private getEnemyFrame(type: EnemyType, elite: boolean): SpriteFrame | null {
         const frames: Record<EnemyType, SpriteFrame | null> = {
             club: this.skeletonClubSprite,
             archer: this.skeletonArcherSprite,
@@ -4818,7 +5913,26 @@ export class GamePrototype extends Component {
             imp: this.skeletonImpSprite,
             drum: this.skeletonDrumSprite
         };
-        const frame = frames[type] || (elite ? this.trollSprite : this.orcSprite) || this.orcSprite || this.trollSprite;
+        return frames[type] || (elite ? this.trollSprite : this.orcSprite) || this.orcSprite || this.trollSprite;
+    }
+
+    private getEnemyAnimPrefix(type: EnemyType): string {
+        return type === 'swordShield' ? 'skeleton_sword_shield' : `skeleton_${type}`;
+    }
+
+    private createEnemy(elite: boolean, boss = false) {
+        const x = ENEMY_SPAWN_X;
+        const yOffset = boss ? 0 : (Math.random() - 0.5) * 36;
+        const availableTypes = ENEMY_TYPES.filter(type =>
+            this.endlessMode || ENEMY_CONFIG[type].unlockStage <= this.currentStage
+        );
+        const type = boss
+            ? availableTypes[availableTypes.length - 1]
+            : availableTypes[Math.floor(Math.random() * availableTypes.length)];
+        const config = ENEMY_CONFIG[type];
+        const node = this.createNode(this.world, boss ? 'BossEnemy' : elite ? 'EliteEnemy' : `Enemy_${type}`, x, this.LANE_Y + yOffset);
+        const body = this.createNode(node, 'Body');
+        const frame = this.getEnemyFrame(type, elite);
         const displayScale = config.displayScale * (boss ? 1.45 : elite ? 1.08 : 1);
         if (frame) {
             body.addComponent(UITransform).setContentSize(72, 72);
@@ -4853,6 +5967,7 @@ export class GamePrototype extends Component {
         const enemy: EnemyData = {
             type,
             x,
+            yOffset,
             hp,
             maxHp: hp,
             bufferHp: hp,
@@ -4890,13 +6005,34 @@ export class GamePrototype extends Component {
                 boss ? 38 : elite ? 32 : 25,
                 boss ? this.WALK_PROFILES.boss : this.WALK_PROFILES[type],
                 boss ? -55 : elite ? -38 : -29
-            )
+            ),
+            animFrameTimer: 0,
+            animFrameIndex: 0
         };
         if (boss) {
             this.createLabel(node, 'BOSS', 0, 76 * displayScale, 15, THEME.HIGHLIGHT_GOLD);
         }
         this.enemies.push(enemy);
+        this.sortUnitDepth();
         this.drawEnemyBar(enemy);
+    }
+
+    private sortUnitDepth() {
+        if (!this.world?.isValid) return;
+        const unitNodes = [
+            this.hero?.node,
+            ...this.soldiers.map(soldier => soldier.node),
+            ...this.enemies.map(enemy => enemy.node)
+        ].filter((node): node is Node => !!node?.isValid && node.parent === this.world);
+        const unitSet = new Set(unitNodes);
+        const sortedUnits = [...unitNodes].sort((a, b) => b.position.y - a.position.y);
+        let unitIndex = 0;
+        const desiredChildren = this.world.children.map(child =>
+            unitSet.has(child) ? sortedUnits[unitIndex++] : child
+        );
+        desiredChildren.forEach((child, index) => {
+            if (child.getSiblingIndex() !== index) child.setSiblingIndex(index);
+        });
     }
 
     private drawEnemyBar(enemy: EnemyData) {
@@ -4921,28 +6057,63 @@ export class GamePrototype extends Component {
         armorPierce: boolean,
         burn: number,
         heroKnockback = 0,
-        targetFaction: 'enemy' | 'ally' = 'enemy'
+        targetFaction: 'enemy' | 'ally' = 'enemy',
+        visual: ProjectileVisual = 'default'
     ) {
         const node = this.acquirePooledNode(this.projectilePool, this.world, 'Projectile', x, y);
         const g = node.getComponent(Graphics) || node.addComponent(Graphics);
         g.clear();
-        g.fillColor = targetFaction === 'ally'
-            ? new Color(238, 92, 82)
-            : burn > 0
-                ? new Color(255, 120, 40)
-                : armorPierce
-                    ? new Color(170, 225, 245)
-                    : new Color(255, 225, 113);
-        g.circle(0, 0, burn > 0 ? 8 : 5);
-        g.fill();
-        if (targetFaction === 'ally') {
-            g.strokeColor = new Color(255, 168, 126);
-            g.lineWidth = 2;
-            g.moveTo(6, 0);
-            g.lineTo(13, 0);
+        if (visual === 'firewave') {
+            const dir = vx >= 0 ? 1 : -1;
+            // 外层赤红烈焰光晕
+            g.strokeColor = new Color(255, 74, 28, 120);
+            g.lineWidth = 14;
+            g.arc(-10, 0, 30, -1.18, 1.18, false);
             g.stroke();
+            // 赤红月牙主刃
+            g.fillColor = new Color(235, 58, 24, 235);
+            g.moveTo(-12, 31);
+            g.quadraticCurveTo(22, 0, -12, -31);
+            g.quadraticCurveTo(4, 0, -12, 31);
+            g.close();
+            g.fill();
+            // 中层炽橙弧光
+            g.strokeColor = new Color(255, 146, 40, 240);
+            g.lineWidth = 5;
+            g.arc(-11, 0, 28, -1.05, 1.05, false);
+            g.stroke();
+            // 内层亮金/暖白月牙锋刃
+            g.strokeColor = THEME.HIGHLIGHT_GOLD;
+            g.lineWidth = 3;
+            g.arc(-9, 0, 24, -0.92, 0.92, false);
+            g.stroke();
+            g.strokeColor = new Color(255, 248, 214, 240);
+            g.lineWidth = 1.8;
+            g.arc(-7, 0, 21, -0.72, 0.72, false);
+            g.stroke();
+            node.setScale(dir, 1, 1);
+        } else {
+            g.fillColor = targetFaction === 'ally'
+                ? new Color(238, 92, 82)
+                : burn > 0
+                    ? new Color(255, 120, 40)
+                    : armorPierce
+                        ? new Color(170, 225, 245)
+                        : new Color(255, 225, 113);
+            g.circle(0, 0, burn > 0 ? 8 : 5);
+            g.fill();
+            if (targetFaction === 'ally') {
+                g.strokeColor = new Color(255, 168, 126);
+                g.lineWidth = 2;
+                g.moveTo(6, 0);
+                g.lineTo(13, 0);
+                g.stroke();
+            }
         }
-        this.projectiles.push({ x, y, vx, vy, damage, armorPierce, burn, heroKnockback, targetFaction, node });
+        this.projectiles.push({
+            x, y, vx, vy, damage, armorPierce, burn, heroKnockback, targetFaction,
+            visual, age: 0, node
+        });
     }
 
     private updateProjectiles(dt: number) {
@@ -4951,11 +6122,18 @@ export class GamePrototype extends Component {
             shot.x += shot.vx * dt;
             shot.y += shot.vy * dt;
             shot.node.setPosition(shot.x, shot.y);
+            if (shot.visual === 'firewave') {
+                shot.age = (shot.age ?? 0) + dt;
+                const dir = shot.vx >= 0 ? 1 : -1;
+                const pulseX = 1.08 + Math.sin(shot.age * 24) * 0.09;
+                const pulseY = 1 + Math.cos(shot.age * 24) * 0.08;
+                shot.node.setScale(dir * pulseX, pulseY, 1);
+            }
             let hitTarget = false;
             if (shot.targetFaction === 'enemy') {
                 const target = this.enemies.find(enemy =>
                     Math.abs(enemy.x - shot.x) < (shot.burn > 0 ? 35 : 22) &&
-                    Math.abs(this.LANE_Y - shot.y) < (shot.burn > 0 ? 42 : 27)
+                    Math.abs(this.LANE_Y + enemy.yOffset - shot.y) < (shot.burn > 0 ? 42 : 27)
                 );
                 if (target) {
                     this.damageEnemy(target, shot.damage, shot.armorPierce, shot.burn > 0);
@@ -4999,7 +6177,12 @@ export class GamePrototype extends Component {
             if (hitTarget) {
                 this.recyclePooledNode(shot.node, this.projectilePool);
                 this.projectiles.splice(i, 1);
-            } else if (shot.x < -380 || shot.x > 380 || shot.y < -250 || shot.y > 320) {
+            } else if (
+                shot.x < BATTLEFIELD_LEFT - 40 ||
+                shot.x > BATTLEFIELD_RIGHT + 40 ||
+                shot.y < -250 ||
+                shot.y > 320
+            ) {
                 this.recyclePooledNode(shot.node, this.projectilePool);
                 this.projectiles.splice(i, 1);
             }
@@ -5089,7 +6272,7 @@ export class GamePrototype extends Component {
     }
 
     private drawDrumPulse(enemy: EnemyData) {
-        const wave = this.createNode(this.world, 'DrumSoundWave', enemy.x, this.LANE_Y);
+        const wave = this.createNode(this.world, 'DrumSoundWave', enemy.x, this.LANE_Y + enemy.yOffset);
         const g = wave.addComponent(Graphics);
         g.strokeColor = new Color(255, 215, 126, 220);
         g.lineWidth = 3;
@@ -5139,7 +6322,7 @@ export class GamePrototype extends Component {
                         enemy.attackCd = enemy.attackCooldown;
                         this.triggerUnitAttack(enemy.anim, 'bowShot', 0.3, -1);
                         const projectileX = enemy.x - 20;
-                        const projectileY = this.LANE_Y + 4;
+                        const projectileY = this.LANE_Y + enemy.yOffset + 4;
                         const distanceX = Math.max(1, Math.abs(target.x - projectileX));
                         this.spawnProjectile(
                             projectileX,
@@ -5166,6 +6349,7 @@ export class GamePrototype extends Component {
                     if (enemy.supportCd <= 0) {
                         enemy.supportCd = 3.2;
                         this.drawDrumPulse(enemy);
+                        this.triggerUnitAttack(enemy.anim, 'enemySlash', 0.48, -1);
                         for (const ally of this.enemies) {
                             if (ally !== enemy && Math.abs(ally.x - enemy.x) <= config.supportRange - 50) {
                                 ally.buffTimer = Math.max(ally.buffTimer, 3);
@@ -5201,15 +6385,16 @@ export class GamePrototype extends Component {
                 const buffScale = enemy.buffTimer > 0 ? 1.25 : 1;
                 this.setUnitMoving(enemy.anim, true, moveDirection, enemy.slowTimer > 0 ? 0.55 : 1);
                 enemy.x += moveDirection * enemy.speed * slowScale * buffScale * dt;
-                enemy.x = Math.min(352, enemy.x);
-                enemy.node.setPosition(enemy.x, this.LANE_Y);
+                enemy.x = Math.min(ENEMY_SPAWN_X, enemy.x);
+                enemy.node.setPosition(enemy.x, this.LANE_Y + enemy.yOffset);
             } else {
                 this.setUnitMoving(enemy.anim, false, -1, 1);
             }
             if (shouldMove && moveDirection < 0 && enemy.x <= this.GATE_X + 52) {
                 this.gateHp = Math.max(0, this.gateHp - enemy.gateDamage);
+                this.signalOffscreenGateAttack();
                 this.triggerScreenShake(0.4);
-                this.sound.playWallHit();
+                this.playSfx('sfx_gate_hit', { cooldown: 0.16, volume: 1.0, fallback: () => this.sound.playWallHit() });
                 enemy.node.destroy();
                 this.enemies.splice(i, 1);
                 if (this.gateHp <= 0) {
@@ -5230,17 +6415,21 @@ export class GamePrototype extends Component {
             : Math.max(enemy.damageReduction, enemy.elite ? 0.32 : 0);
         const finalDamage = Math.max(1, Math.round(rawDamage * (1 - damageReduction)));
         enemy.hp -= finalDamage;
-        this.spawnDamageText(enemy.x, this.LANE_Y + (enemy.boss ? 68 : 44), finalDamage, crit);
+        this.spawnDamageText(enemy.x, this.LANE_Y + enemy.yOffset + (enemy.boss ? 68 : 44), finalDamage, crit);
         if (enemy.hp <= 0) {
-            this.spawnFlyingCurrency(enemy.x - 10, this.LANE_Y + 26, enemy.reward, 'silver');
-            this.spawnFlyingCurrency(enemy.x + 10, this.LANE_Y + 26, enemy.goldReward, 'gold');
+            this.spawnFlyingCurrency(enemy.x - 10, this.LANE_Y + enemy.yOffset + 26, enemy.reward, 'silver');
+            this.spawnFlyingCurrency(enemy.x + 10, this.LANE_Y + enemy.yOffset + 26, enemy.goldReward, 'gold');
             enemy.node.destroy();
             this.enemies.splice(this.enemies.indexOf(enemy), 1);
             if (this.recordDailyTaskProgress('kills')) this.savePersistentData();
-            this.sound.playArrowHit();
+            this.playSfx('sfx_hit_flesh', { key: 'enemy_kill', cooldown: 0.08, volume: 0.75, worldX: enemy.x, fallback: () => this.sound.playArrowHit() });
         } else {
             this.drawEnemyBar(enemy);
             this.triggerUnitHit(enemy.anim, 1, crit);
+            const lastKillAt = this.sfxLastPlayedAt.get('enemy_kill');
+            if (lastKillAt === undefined || Date.now() / 1000 - lastKillAt >= 0.06) {
+                this.playSfx('sfx_hit_flesh', { key: 'enemy_hit', cooldown: 0.1, volume: 0.45, worldX: enemy.x });
+            }
         }
     }
 
@@ -5253,8 +6442,8 @@ export class GamePrototype extends Component {
         ) return;
 
         const direction = enemy.x >= this.hero.x ? 1 : -1;
-        enemy.x = Math.max(this.GATE_X + 56, Math.min(350, enemy.x + direction * distance));
-        enemy.node.setPosition(enemy.x, this.LANE_Y);
+        enemy.x = Math.max(this.GATE_X + 56, Math.min(ENEMY_SPAWN_X, enemy.x + direction * distance));
+        enemy.node.setPosition(enemy.x, this.LANE_Y + enemy.yOffset);
         enemy.heroKnockbackCooldown = this.HERO_KNOCKBACK_COOLDOWN;
         enemy.hitStopTimer = Math.max(enemy.hitStopTimer, this.HERO_HIT_STOP_DURATION);
     }
@@ -5320,31 +6509,58 @@ export class GamePrototype extends Component {
     }
 
     private spawnFlyingCurrency(worldX: number, worldY: number, amount: number, currency: 'silver' | 'gold') {
-        if (!this.gameRoot?.isValid || amount <= 0) return;
-        const node = this.createNode(this.gameRoot, currency === 'silver' ? 'FlyingSilver' : 'FlyingGold', worldX, worldY);
+        if (!this.world?.isValid || amount <= 0) return;
+        const node = this.createNode(this.world, currency === 'silver' ? 'FlyingSilver' : 'FlyingGold', worldX, worldY);
         const g = node.addComponent(Graphics);
         g.fillColor = new Color(THEME.HIGHLIGHT_GOLD.r, THEME.HIGHLIGHT_GOLD.g, THEME.HIGHLIGHT_GOLD.b, 85);
         g.circle(0, 0, 16);
         g.fill();
         this.drawCurrencyGlyph(node, 0, 0, currency, 1.05);
 
-        const item = { currency, amount, node };
+        const item = { currency, amount, node, age: 0, startX: worldX, startY: worldY };
         this.pendingFlyingCurrencies.push(item);
+    }
 
-        const target = currency === 'silver' ? this.silverTargetPos : this.goldTargetPos;
-        const popY = worldY + 26;
-        tween(node)
-            .to(0.1, { position: new Vec3(worldX, popY, 0), scale: new Vec3(1.2, 1.2, 1) })
-            .to(0.42, { position: target.clone(), scale: new Vec3(0.85, 0.85, 1) })
-            .call(() => {
-                const idx = this.pendingFlyingCurrencies.indexOf(item);
-                if (idx >= 0) {
-                    this.pendingFlyingCurrencies.splice(idx, 1);
-                    this.applyCurrencyGain(currency, amount);
-                }
-                if (node.isValid) node.destroy();
-            })
-            .start();
+    private updateFlyingCurrencies(dt: number) {
+        const worldTransform = this.world?.getComponent(UITransform);
+        const rootTransform = this.gameRoot?.getComponent(UITransform);
+        if (!worldTransform || !rootTransform) return;
+
+        for (let i = this.pendingFlyingCurrencies.length - 1; i >= 0; i--) {
+            const item = this.pendingFlyingCurrencies[i];
+            if (!item.node.isValid) {
+                this.pendingFlyingCurrencies.splice(i, 1);
+                continue;
+            }
+
+            item.age += dt;
+            const popDuration = 0.1;
+            const flightDuration = 0.42;
+            if (item.age <= popDuration) {
+                const progress = item.age / popDuration;
+                item.node.setPosition(item.startX, item.startY + 26 * progress, 0);
+                item.node.setScale(1 + 0.2 * progress, 1 + 0.2 * progress, 1);
+                continue;
+            }
+
+            const target = item.currency === 'silver' ? this.silverTargetPos : this.goldTargetPos;
+            const targetWorld = rootTransform.convertToWorldSpaceAR(target);
+            const targetLocal = worldTransform.convertToNodeSpaceAR(targetWorld);
+            const progress = Math.max(0, Math.min(1, (item.age - popDuration) / flightDuration));
+            const easedProgress = progress * progress * (3 - 2 * progress);
+            item.node.setPosition(
+                item.startX + (targetLocal.x - item.startX) * easedProgress,
+                item.startY + 26 + (targetLocal.y - item.startY - 26) * easedProgress,
+                0
+            );
+            const scale = 1.2 - 0.35 * progress;
+            item.node.setScale(scale, scale, 1);
+            if (progress < 1) continue;
+
+            this.pendingFlyingCurrencies.splice(i, 1);
+            this.applyCurrencyGain(item.currency, item.amount);
+            item.node.destroy();
+        }
     }
 
     private applyCurrencyGain(currency: 'silver' | 'gold', amount: number) {
@@ -5358,6 +6574,7 @@ export class GamePrototype extends Component {
             this.pulseNode(this.goldValueLabel?.node);
             this.pulseNode(this.goldIconNode);
         }
+        this.playSfx('sfx_coin_collect', { cooldown: 0.06, volume: 0.6 });
         this.refreshCurrencyUI(currency);
     }
 
@@ -5475,15 +6692,233 @@ export class GamePrototype extends Component {
         if (this.hero?.body?.isValid) {
             const baseScaleX = this.hero.facingRight ? 1 : -1;
             this.updateUnitAnim(this.hero.body, this.hero.anim, dt, baseScaleX, 1);
+            this.updateHeroAnimSprite(dt);
         }
         for (const soldier of this.soldiers) {
             if (soldier.body?.isValid) {
                 this.updateUnitAnim(soldier.body, soldier.anim, dt, 1, 1);
+                this.updateSoldierAnimSprite(soldier, dt);
             }
         }
         for (const enemy of this.enemies) {
             if (enemy.body?.isValid) {
                 this.updateUnitAnim(enemy.body, enemy.anim, dt, enemy.displayScale, enemy.displayScale);
+                this.updateEnemyAnimSprite(enemy, dt);
+            }
+        }
+    }
+
+    private updateHeroAnimSprite(dt: number) {
+        const hero = this.hero;
+        if (!hero?.body?.isValid) return;
+        const spriteNode = hero.body.getChildByName('HeroSprite');
+        const sprite = spriteNode?.getComponent(Sprite);
+        if (!sprite || !spriteNode.active) return;
+
+        let targetFrame: SpriteFrame | null = null;
+        if (hero.reviveTimer > 0) {
+            hero.animFrameTimer = 0;
+            hero.animFrameIndex = 0;
+            targetFrame = this.getHeroFrame();
+        } else if (hero.anim.attackTimer > 0) {
+            hero.animFrameTimer = 0;
+            hero.animFrameIndex = 0;
+            let frames: SpriteFrame[] = [];
+            if (hero.anim.attackStyle === 'punch') {
+                frames = this.resolveAnimFrames(this.heroPunchFrames, 'hero_punch');
+            } else if (hero.anim.attackStyle === 'shotgun') {
+                frames = this.resolveAnimFrames(this.heroShootFrames, 'hero_shoot');
+            } else if (hero.anim.attackStyle === 'blade') {
+                frames = hero.bladeSlashHorizontal
+                    ? this.resolveAnimFrames(this.heroBladeSlashHFrames, 'hero_blade_slash_h')
+                    : this.resolveAnimFrames(this.heroBladeSlashVFrames, 'hero_blade_slash_v');
+            } else if (hero.anim.attackStyle === 'bladeWave') {
+                const hFrames = this.resolveAnimFrames(this.heroBladeSlashHFrames, 'hero_blade_slash_h');
+                frames = hFrames.length > 0
+                    ? hFrames
+                    : this.resolveAnimFrames(this.heroBladeSlashVFrames, 'hero_blade_slash_v');
+            }
+            if (frames.length > 0) {
+                const progress = 1 - hero.anim.attackTimer / Math.max(0.001, hero.anim.attackDuration);
+                const idx = Math.max(0, Math.min(frames.length - 1, Math.floor(progress * frames.length)));
+                targetFrame = frames[idx];
+            } else {
+                targetFrame = this.getHeroFrame();
+            }
+        } else if (hero.anim.isMoving) {
+            const frames = this.weapon === 'blade'
+                ? this.resolveAnimFrames(this.heroBladeWalkFrames, 'hero_blade_walk')
+                : this.resolveAnimFrames(this.heroWalkFrames, 'hero_walk');
+            if (frames.length > 0) {
+                hero.animFrameTimer += dt;
+                const frameStep = 0.13;
+                if (hero.animFrameTimer >= frameStep) {
+                    const steps = Math.floor(hero.animFrameTimer / frameStep);
+                    hero.animFrameTimer %= frameStep;
+                    hero.animFrameIndex = (hero.animFrameIndex + steps) % frames.length;
+                }
+                targetFrame = frames[hero.animFrameIndex % frames.length];
+            } else {
+                hero.animFrameTimer = 0;
+                hero.animFrameIndex = 0;
+                targetFrame = this.getHeroFrame();
+            }
+        } else {
+            hero.animFrameTimer = 0;
+            hero.animFrameIndex = 0;
+            targetFrame = this.getHeroFrame();
+        }
+
+        if (targetFrame) {
+            const cleanFrame = this.getCleanUnitFrame(targetFrame);
+            if (sprite.spriteFrame !== cleanFrame) {
+                sprite.spriteFrame = cleanFrame;
+            }
+        }
+        const displayScale = this.UNIT_DISPLAY_SCALES[this.weapon === 'blade' ? 'heroBlade' : 'hero'];
+        if (Math.abs(spriteNode.scale.x - displayScale) > 0.001) {
+            spriteNode.setScale(displayScale, displayScale, 1);
+        }
+    }
+
+    private updateSoldierAnimSprite(soldier: SoldierData, dt: number) {
+        if (!soldier?.body?.isValid) return;
+        const spriteNode = soldier.body.getChildByName('SoldierSprite');
+        const sprite = spriteNode?.getComponent(Sprite);
+        if (!sprite || !spriteNode.active) return;
+
+        let targetFrame: SpriteFrame | null = null;
+        if (soldier.anim.attackTimer > 0) {
+            soldier.animFrameTimer = 0;
+            soldier.animFrameIndex = 0;
+            let frames: SpriteFrame[] = [];
+            switch (soldier.type) {
+                case 'infantry':
+                    frames = this.resolveAnimFrames(this.infantryAttackFrames, 'infantry_attack');
+                    break;
+                case 'archer':
+                    frames = this.resolveAnimFrames(this.archerShootFrames, 'archer_shoot');
+                    break;
+                case 'spearman':
+                    frames = this.resolveAnimFrames(this.pikemanThrustFrames, 'pikeman_thrust');
+                    break;
+                case 'heavy':
+                    frames = this.resolveAnimFrames(this.heavyInfantryAttackFrames, 'heavy_infantry_attack');
+                    break;
+                case 'healer':
+                    frames = this.resolveAnimFrames(this.healingMageCastFrames, 'healing_mage_cast');
+                    break;
+                case 'knight':
+                    frames = this.resolveAnimFrames(this.roundTableKnightAttackFrames, 'round_table_knight_attack');
+                    break;
+            }
+            if (frames.length > 0) {
+                const progress = 1 - soldier.anim.attackTimer / Math.max(0.001, soldier.anim.attackDuration);
+                const idx = Math.max(0, Math.min(frames.length - 1, Math.floor(progress * frames.length)));
+                targetFrame = frames[idx];
+            } else {
+                targetFrame = this.getSoldierFrame(soldier.type);
+            }
+        } else if (soldier.anim.isMoving) {
+            let frames: SpriteFrame[] = [];
+            switch (soldier.type) {
+                case 'infantry':
+                    frames = this.resolveAnimFrames(this.infantryWalkFrames, 'infantry_walk');
+                    break;
+                case 'archer':
+                    frames = this.resolveAnimFrames(this.archerWalkFrames, 'archer_walk');
+                    break;
+                case 'spearman':
+                    frames = this.resolveAnimFrames(this.pikemanWalkFrames, 'pikeman_walk');
+                    break;
+                case 'heavy':
+                    frames = this.resolveAnimFrames(this.heavyInfantryWalkFrames, 'heavy_infantry_walk');
+                    break;
+                case 'healer':
+                    frames = this.resolveAnimFrames(this.healingMageWalkFrames, 'healing_mage_walk');
+                    break;
+                case 'knight':
+                    frames = this.resolveAnimFrames(this.roundTableKnightWalkFrames, 'round_table_knight_walk');
+                    break;
+            }
+            if (frames.length > 0) {
+                soldier.animFrameTimer += dt;
+                const frameStep = soldier.type === 'heavy' ? 0.16 : 0.14;
+                if (soldier.animFrameTimer >= frameStep) {
+                    const steps = Math.floor(soldier.animFrameTimer / frameStep);
+                    soldier.animFrameTimer %= frameStep;
+                    soldier.animFrameIndex = (soldier.animFrameIndex + steps) % frames.length;
+                }
+                targetFrame = frames[soldier.animFrameIndex % frames.length];
+            } else {
+                soldier.animFrameTimer = 0;
+                soldier.animFrameIndex = 0;
+                targetFrame = this.getSoldierFrame(soldier.type);
+            }
+        } else {
+            soldier.animFrameTimer = 0;
+            soldier.animFrameIndex = 0;
+            targetFrame = this.getSoldierFrame(soldier.type);
+        }
+
+        if (targetFrame) {
+            const cleanFrame = this.getCleanUnitFrame(targetFrame);
+            if (sprite.spriteFrame !== cleanFrame) {
+                sprite.spriteFrame = cleanFrame;
+            }
+        }
+        const displayScale = this.UNIT_DISPLAY_SCALES[soldier.type];
+        if (Math.abs(spriteNode.scale.x - displayScale) > 0.001 || Math.abs(spriteNode.scale.y - displayScale) > 0.001) {
+            spriteNode.setScale(displayScale, displayScale, 1);
+        }
+    }
+
+    private updateEnemyAnimSprite(enemy: EnemyData, dt: number) {
+        if (!enemy?.body?.isValid) return;
+        const sprite = enemy.body.getComponent(Sprite);
+        if (!sprite) return;
+
+        const prefix = this.getEnemyAnimPrefix(enemy.type);
+        let targetFrame: SpriteFrame | null = null;
+
+        if (enemy.anim.attackTimer > 0) {
+            enemy.animFrameTimer = 0;
+            enemy.animFrameIndex = 0;
+            const attackKey = enemy.type === 'archer' ? `${prefix}_shoot` : `${prefix}_attack`;
+            const frames = this.resolveAnimFrames(undefined, attackKey);
+            if (frames.length > 0) {
+                const progress = 1 - enemy.anim.attackTimer / Math.max(0.001, enemy.anim.attackDuration);
+                const idx = Math.max(0, Math.min(frames.length - 1, Math.floor(progress * frames.length)));
+                targetFrame = frames[idx];
+            } else {
+                targetFrame = this.getEnemyFrame(enemy.type, enemy.elite);
+            }
+        } else if (enemy.anim.isMoving) {
+            const frames = this.resolveAnimFrames(undefined, `${prefix}_walk`);
+            if (frames.length > 0) {
+                enemy.animFrameTimer += dt;
+                const frameStep = enemy.type === 'swordShield' || enemy.type === 'flail' ? 0.16 : 0.14;
+                if (enemy.animFrameTimer >= frameStep) {
+                    const steps = Math.floor(enemy.animFrameTimer / frameStep);
+                    enemy.animFrameTimer %= frameStep;
+                    enemy.animFrameIndex = (enemy.animFrameIndex + steps) % frames.length;
+                }
+                targetFrame = frames[enemy.animFrameIndex % frames.length];
+            } else {
+                enemy.animFrameTimer = 0;
+                enemy.animFrameIndex = 0;
+                targetFrame = this.getEnemyFrame(enemy.type, enemy.elite);
+            }
+        } else {
+            enemy.animFrameTimer = 0;
+            enemy.animFrameIndex = 0;
+            targetFrame = this.getEnemyFrame(enemy.type, enemy.elite);
+        }
+
+        if (targetFrame) {
+            const cleanFrame = this.getCleanUnitFrame(targetFrame);
+            if (sprite.spriteFrame !== cleanFrame) {
+                sprite.spriteFrame = cleanFrame;
             }
         }
     }
@@ -5750,14 +7185,20 @@ export class GamePrototype extends Component {
     private updateScreenShake(realDt: number) {
         if (!this.world?.isValid) return;
         if (this.shakeTrauma <= 0 || !Number.isFinite(realDt) || realDt <= 0) {
-            if (this.shakeTrauma <= 0) this.world.setPosition(0, 0, 0);
+            if (this.shakeTrauma <= 0) {
+                this.shakeOffsetX = 0;
+                this.shakeOffsetY = 0;
+                this.world.setPosition(this.cameraX, 0, 0);
+            }
             return;
         }
 
         this.shakeTrauma = Math.max(0, this.shakeTrauma - this.SCREEN_SHAKE_TRAUMA_DECAY * realDt);
         if (this.shakeTrauma === 0) {
             this.shakeTime = 0;
-            this.world.setPosition(0, 0, 0);
+            this.shakeOffsetX = 0;
+            this.shakeOffsetY = 0;
+            this.world.setPosition(this.cameraX, 0, 0);
             return;
         }
 
@@ -5766,7 +7207,83 @@ export class GamePrototype extends Component {
         const amplitude = this.shakeTrauma * this.shakeTrauma * this.SCREEN_SHAKE_MAX_OFFSET * strength;
         const waveX = (Math.sin(this.shakeTime * 17) + Math.sin(this.shakeTime * 23) * 0.5) / 1.5;
         const waveY = (Math.sin(this.shakeTime * 19) + Math.sin(this.shakeTime * 29) * 0.5) / 1.5;
-        this.world.setPosition(amplitude * waveX, amplitude * waveY, 0);
+        this.shakeOffsetX = amplitude * waveX;
+        this.shakeOffsetY = amplitude * waveY;
+        this.world.setPosition(this.cameraX + this.shakeOffsetX, this.shakeOffsetY, 0);
+    }
+
+    private updateBattleCamera(dt: number) {
+        if (!this.world?.isValid || !this.hero?.node?.isValid) return;
+        const minCameraX = DESIGN_SCREEN_WIDTH / 2 - BATTLEFIELD_RIGHT;
+        const maxCameraX = -DESIGN_SCREEN_WIDTH / 2 - BATTLEFIELD_LEFT;
+        const targetX = Math.max(minCameraX, Math.min(maxCameraX, -this.hero.x));
+        const follow = 1 - Math.exp(-24 * Math.max(0, dt));
+        this.cameraX = Math.max(
+            minCameraX,
+            Math.min(maxCameraX, this.cameraX + (targetX - this.cameraX) * follow)
+        );
+        this.world.setPosition(this.cameraX + this.shakeOffsetX, this.shakeOffsetY, 0);
+    }
+
+    private refreshBattleLineUI() {
+        if (!this.battleLineBar?.isValid) return;
+        const graphics = this.battleLineBar.getComponent(Graphics) || this.battleLineBar.addComponent(Graphics);
+        graphics.clear();
+        graphics.fillColor = THEME.OUTLINE_DARK;
+        graphics.roundRect(-94, -4, 188, 8, 4);
+        graphics.fill();
+        graphics.fillColor = new Color(90, 75, 58, 255);
+        graphics.roundRect(-91, -2, 182, 4, 2);
+        graphics.fill();
+        graphics.strokeColor = THEME.BORDER_GOLD;
+        graphics.lineWidth = 1;
+        graphics.roundRect(-94, -4, 188, 8, 4);
+        graphics.stroke();
+
+        graphics.fillColor = THEME.HIGHLIGHT_GOLD;
+        graphics.circle(-91, 0, 4);
+        graphics.fill();
+        graphics.fillColor = THEME.ENEMY_RED;
+        graphics.circle(91, 0, 4);
+        graphics.fill();
+
+        const heroProgress = Math.max(
+            0,
+            Math.min(1, (this.hero.x - BATTLEFIELD_LEFT) / BATTLEFIELD_WIDTH)
+        );
+        const heroMarkerX = -91 + heroProgress * 182;
+        graphics.fillColor = THEME.HIGHLIGHT_GOLD;
+        graphics.moveTo(heroMarkerX, 8);
+        graphics.lineTo(heroMarkerX - 4, 2);
+        graphics.lineTo(heroMarkerX + 4, 2);
+        graphics.close();
+        graphics.fill();
+
+        if (this.enemies.length > 0) {
+            const frontlineX = Math.min(...this.enemies.map(enemy => enemy.x));
+            const frontlineProgress = Math.max(
+                0,
+                Math.min(1, (frontlineX - BATTLEFIELD_LEFT) / BATTLEFIELD_WIDTH)
+            );
+            const markerX = -91 + frontlineProgress * 182;
+            graphics.fillColor = THEME.ENEMY_RED;
+            graphics.roundRect(markerX - 2, -8, 4, 16, 2);
+            graphics.fill();
+        }
+    }
+
+    private updateGateAttackAlert(dt: number) {
+        if (!this.gateAttackAlertLabel?.isValid) return;
+        this.gateAttackAlertTimer = Math.max(0, this.gateAttackAlertTimer - dt);
+        this.gateAttackAlertLabel.node.active =
+            this.gateAttackAlertTimer > 0 && Math.floor(this.gateAttackAlertTimer * 8) % 2 === 0;
+    }
+
+    private signalOffscreenGateAttack() {
+        const gateRightOnScreen = this.GATE_X + this.cameraX + 50;
+        if (gateRightOnScreen < -DESIGN_SCREEN_WIDTH / 2) {
+            this.gateAttackAlertTimer = 2.4;
+        }
     }
 
     private updateBufferBars(dt: number) {
@@ -5940,9 +7457,13 @@ export class GamePrototype extends Component {
 
     private refreshWeaponStatusUI() {
         if (!this.weaponLabel) return;
-        this.weaponLabel.string = this.weapon === 'blade'
-            ? `烈焰大刀 · ${this.heroCombatStance === 'melee' ? '近战斩击' : '远程刀波'}`
-            : `自动攻击 · ${this.heroCombatStance === 'melee' ? '拳头近战' : '散弹远程'}`;
+        const weaponName = this.weapon === 'blade' ? '烈焰大刀' : '散弹枪';
+        const stance = this.weapon === 'blade'
+            ? this.heroCombatStance === 'melee' ? '近战斩击' : '远程刀波'
+            : this.heroCombatStance === 'melee' ? '拳头近战' : '散弹远程';
+        const weaponAction = this.save.bladeUnlocked ? '点击切换武器' : '营地解锁大刀后可切换';
+        this.weaponLabel.string = `${weaponName} · ${stance}\n${weaponAction}`;
+        this.setButtonState(this.weaponButton, this.save.bladeUnlocked ? 'available' : 'disabled');
     }
 
     private refreshSkillCooldowns(skills?: ReadonlySet<SkillType>) {
@@ -5952,8 +7473,8 @@ export class GamePrototype extends Component {
             const btn = this.skillButtons[i];
             const cdBar = this.skillCooldownBars[i];
             if (!skill) {
-                this.skillLabels[i].string = `${i + 1}. 点击装配技能`;
-                if (this.skillIconNodes[i]) this.drawEmptySkillIcon(this.skillIconNodes[i], 38);
+                this.skillLabels[i].string = `${i + 1}. 营地装配技能`;
+                if (this.skillIconNodes[i]) this.drawEmptySkillIcon(this.skillIconNodes[i], 38, true);
                 if (cdBar) {
                     const cg = cdBar.getComponent(Graphics);
                     if (cg) cg.clear();
@@ -6080,7 +7601,9 @@ export class GamePrototype extends Component {
         if (this.resultReviveButton) this.resultReviveButton.node.active = !this.reviveAdUsed;
         this.resultNode.active = true;
         this.refreshCurrencyUI();
-        this.sound.playGameOver();
+        this.setBgm(null);
+        if (this.defeatClip) this.playStinger(this.defeatClip);
+        else this.sound.playGameOver();
     }
 
     private reviveAfterRewardedAd() {
@@ -6104,6 +7627,7 @@ export class GamePrototype extends Component {
             this.isGameOver = false;
             this.resultNode.active = false;
             if (this.resultReviveButton) this.resultReviveButton.node.active = false;
+            this.setBgm(this.battleBgmClip);
             this.showRewardedAdNotice('城门已修复，继续当前波次！', THEME.ALLY_GREEN);
         });
     }
@@ -6340,15 +7864,31 @@ export class GamePrototype extends Component {
         }
     }
 
-    private drawEmptySkillIcon(node: Node, size = 44) {
-        const cacheKey = `VectorSkill:empty:${size}`;
+    private drawEmptySkillIcon(node: Node, size = 44, locked = false) {
+        const cacheKey = `VectorSkill:${locked ? 'locked' : 'empty'}:${size}`;
         if (node.name === cacheKey) return;
         node.name = cacheKey;
         const spriteNode = node.getChildByName('SkillSprite');
         if (spriteNode) spriteNode.active = false;
-        this.drawIconFrame(node, new Color(131, 150, 165));
+        this.drawIconFrame(node, locked ? new Color(108, 121, 129) : new Color(131, 150, 165));
         node.setScale(size / 44, size / 44, 1);
         const g = node.getComponent(Graphics)!;
+        if (locked) {
+            g.strokeColor = new Color(169, 180, 185);
+            g.lineWidth = 2.2;
+            g.moveTo(-5, 1);
+            g.lineTo(-5, 7);
+            g.lineTo(5, 7);
+            g.lineTo(5, 1);
+            g.stroke();
+            g.fillColor = new Color(157, 169, 174);
+            g.roundRect(-8, -10, 16, 12, 2);
+            g.fill();
+            g.fillColor = new Color(76, 84, 88);
+            g.circle(0, -5, 1.6);
+            g.fill();
+            return;
+        }
         g.fillColor = new Color(196, 209, 218);
         for (const x of [-7, 0, 7]) {
             g.circle(x, 0, 2);
@@ -6502,6 +8042,8 @@ export class GamePrototype extends Component {
         node.on(Button.EventType.CLICK, () => {
             if (!btn.interactable) return;
             this.sound.unlock();
+            this.handleAudioUserInteraction();
+            this.playSfx('sfx_ui_click', { cooldown: 0.05, volume: 0.65 });
             onClick();
         });
 
@@ -6790,6 +8332,7 @@ export class GamePrototype extends Component {
         node.active = true;
         node.setPosition(x, y, 0);
         node.setScale(1, 1, 1);
+        node.angle = 0;
         return node;
     }
 
@@ -6804,10 +8347,41 @@ export class GamePrototype extends Component {
         node.active = false;
         node.setPosition(0, 0, 0);
         node.setScale(1, 1, 1);
+        node.angle = 0;
         pool.push(node);
     }
 
+    private getVfxDuration(baseSeconds: number): number {
+        return Math.max(0.02, baseSeconds / this.gameSpeed);
+    }
+
+    private registerSkillVfxNode(node: Node): Node {
+        this.activeSkillVfxNodes.add(node);
+        return node;
+    }
+
+    private cleanupSkillVfxNode(node: Node) {
+        this.activeSkillVfxNodes.delete(node);
+        if (!node?.isValid) return;
+        Tween.stopAllByTarget(node);
+        const opacity = node.getComponent(UIOpacity);
+        if (opacity) Tween.stopAllByTarget(opacity);
+        node.destroy();
+    }
+
+    private clearSkillVfxNodes() {
+        for (const node of [...this.activeSkillVfxNodes]) {
+            this.cleanupSkillVfxNode(node);
+        }
+        this.activeSkillVfxNodes.clear();
+        if (this.hero?.node?.isValid) this.removeKingHornAura(this.hero.node);
+        for (const soldier of this.soldiers) {
+            if (soldier.node?.isValid) this.removeKingHornAura(soldier.node);
+        }
+    }
+
     private clearEffectPools() {
+        this.clearSkillVfxNodes();
         for (const pool of [this.projectilePool, this.damageTextPool, this.footDustPool]) {
             for (const node of pool) {
                 if (!node.isValid) continue;
