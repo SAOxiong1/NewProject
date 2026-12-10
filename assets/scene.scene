@@ -742,6 +742,8 @@
       "__uuid__": "75528fe8-223a-4571-90c2-618df85b8091@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
+    "btnBattleCardSprite": null,
+    "btnSquareIconSprite": null,
     "menuBgmClip": {
       "__uuid__": "01287d78-5746-4e03-8823-e16393109e49",
       "__expectedType__": "cc.AudioClip"

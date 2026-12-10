@@ -1,4 +1,4 @@
-import { _decorator, Component, Node, Graphics, Color, Label, LabelOutline, Button, UIOpacity, UITransform, Widget, Vec3, EventTouch, Sprite, SpriteFrame, ImageAsset, Texture2D, Tween, tween, Layers, sys, view, AudioClip, AudioSource, resources } from 'cc';
+import { _decorator, Component, Node, Graphics, Color, Label, LabelOutline, Button, UIOpacity, UITransform, Widget, Vec3, EventTouch, Sprite, SpriteFrame, ImageAsset, Texture2D, Tween, tween, Layers, sys, view, AudioClip, AudioSource, assetManager, AssetManager } from 'cc';
 const { ccclass, property } = _decorator;
 
 type WeaponType = 'shotgun' | 'blade';
@@ -86,12 +86,14 @@ interface UIButtonHandle {
     button: Button;
     bodyLayer: Node;
     highlightLayer: Node;
+    shadowLayer?: Node;
     width: number;
     height: number;
     accentColor?: Color;
     state?: ButtonState;
     variant?: UIButtonVariant;
     spriteFrame?: SpriteFrame | null;
+    autoSpriteKey?: 'btn_battle_card' | 'btn_square_icon';
 }
 
 const THEME = {
@@ -710,6 +712,12 @@ export class GamePrototype extends Component {
     @property({ type: SpriteFrame, tooltip: '主界面暗金面板贴图 (panel_dark_gold.png)，留空使用多层暗金矢量面板' })
     public panelDarkGoldSprite: SpriteFrame | null = null;
 
+    @property({ type: SpriteFrame, tooltip: '战斗底栏卡片底板 (btn_battle_card.png)，留空自动从 resources/ui 加载' })
+    public btnBattleCardSprite: SpriteFrame | null = null;
+
+    @property({ type: SpriteFrame, tooltip: '方形小图标按钮底板 (btn_square_icon.png)，留空自动从 resources/ui 加载' })
+    public btnSquareIconSprite: SpriteFrame | null = null;
+
     @property({ type: AudioClip })
     public menuBgmClip: AudioClip | null = null;
 
@@ -1028,6 +1036,8 @@ export class GamePrototype extends Component {
     private bgmNeedsUserGesture = false;
     private hasAudioUserGesture = false;
     private animFramesMap = new Map<string, SpriteFrame[]>();
+    private uiFramesMap = new Map<string, SpriteFrame>();
+    private styledButtonHandles: UIButtonHandle[] = [];
 
     onLoad() {
         try {
@@ -1051,56 +1061,193 @@ export class GamePrototype extends Component {
             this.initializeSidebarIntegration();
             this.loadAnimFrames();
             this.loadSfxClips();
+            this.loadUiFrames();
         } catch (e) {
             console.error(e);
         }
     }
 
+    private resourcesBundlePromise: Promise<AssetManager.Bundle | null> | null = null;
+
+    private ensureResourcesBundle(): Promise<AssetManager.Bundle | null> {
+        const existing = assetManager.getBundle('resources');
+        if (existing) {
+            return Promise.resolve(existing);
+        }
+        if (!this.resourcesBundlePromise) {
+            this.resourcesBundlePromise = new Promise<AssetManager.Bundle | null>((resolve) => {
+                assetManager.loadBundle('resources', (err, bundle) => {
+                    if (err || !bundle) {
+                        console.warn('[GamePrototype] Failed to load resources bundle:', err);
+                        this.resourcesBundlePromise = null;
+                        resolve(null);
+                        return;
+                    }
+                    resolve(bundle);
+                });
+            });
+        }
+        return this.resourcesBundlePromise;
+    }
+
     private loadAnimFrames() {
-        resources.loadDir('anims', SpriteFrame, (err, frames) => {
-            if (err) {
-                console.warn('[GamePrototype] Failed to load anims:', err);
-                return;
-            }
-            const grouped = new Map<string, Array<{ index: number; frame: SpriteFrame }>>();
-            for (const frame of frames) {
-                if (!frame) continue;
-                const rawName = (frame.name || '').replace(/\/spriteFrame$/, '');
-                const baseName = rawName.split('/').pop() || rawName;
-                const match = /^(.+)_(\d+)$/.exec(baseName);
-                if (!match) continue;
-                const key = match[1];
-                const index = parseInt(match[2], 10);
-                let list = grouped.get(key);
-                if (!list) {
-                    list = [];
-                    grouped.set(key, list);
+        this.ensureResourcesBundle().then((bundle) => {
+            if (!bundle || !this.isValid) return;
+            bundle.loadDir('anims', SpriteFrame, (err, frames) => {
+                if (!this.isValid) return;
+                if (err) {
+                    console.warn('[GamePrototype] Failed to load anims:', err);
+                    return;
                 }
-                list.push({ index, frame });
-            }
-            this.animFramesMap.clear();
-            for (const [key, entries] of grouped) {
-                entries.sort((a, b) => a.index - b.index);
-                this.animFramesMap.set(key, entries.map(entry => entry.frame));
-            }
+                const grouped = new Map<string, Array<{ index: number; frame: SpriteFrame }>>();
+                for (const frame of frames) {
+                    if (!frame) continue;
+                    const rawName = (frame.name || '').replace(/\/spriteFrame$/, '');
+                    const baseName = rawName.split('/').pop() || rawName;
+                    const match = /^(.+)_(\d+)$/.exec(baseName);
+                    if (!match) continue;
+                    const key = match[1];
+                    const index = parseInt(match[2], 10);
+                    let list = grouped.get(key);
+                    if (!list) {
+                        list = [];
+                        grouped.set(key, list);
+                    }
+                    list.push({ index, frame });
+                }
+                this.animFramesMap.clear();
+                for (const [key, entries] of grouped) {
+                    entries.sort((a, b) => a.index - b.index);
+                    this.animFramesMap.set(key, entries.map(entry => entry.frame));
+                }
+            });
         });
     }
 
     private loadSfxClips() {
-        resources.loadDir('sfx', AudioClip, (err, clips) => {
-            if (err) {
-                console.warn('[GamePrototype] Failed to load sfx:', err);
-                return;
-            }
-            this.sfxClipsMap.clear();
-            for (const clip of clips) {
-                if (!clip) continue;
-                const rawName = (clip.name || '').split('/').pop() || '';
-                const baseName = rawName.replace(/\.[^.]+$/, '');
-                if (!baseName) continue;
-                this.sfxClipsMap.set(baseName, clip);
-            }
+        this.ensureResourcesBundle().then((bundle) => {
+            if (!bundle || !this.isValid) return;
+            bundle.loadDir('sfx', AudioClip, (err, clips) => {
+                if (!this.isValid) return;
+                if (err) {
+                    console.warn('[GamePrototype] Failed to load sfx:', err);
+                    return;
+                }
+                this.sfxClipsMap.clear();
+                for (const clip of clips) {
+                    if (!clip) continue;
+                    const rawName = (clip.name || '').split('/').pop() || '';
+                    const baseName = rawName.replace(/\.[^.]+$/, '');
+                    if (!baseName) continue;
+                    this.sfxClipsMap.set(baseName, clip);
+                }
+            });
         });
+    }
+
+    private ensureSlicedSpriteFrame(frame: SpriteFrame | null | undefined): SpriteFrame | null {
+        if (!frame) return null;
+        if (
+            frame.insetTop === 0 &&
+            frame.insetBottom === 0 &&
+            frame.insetLeft === 0 &&
+            frame.insetRight === 0
+        ) {
+            const rw = frame.rect?.width || frame.originalSize?.width || 0;
+            const rh = frame.rect?.height || frame.originalSize?.height || 0;
+            if (rw > 0 && rh > 0) {
+                const base = Math.max(12, Math.min(36, Math.round(Math.min(rw, rh) * 0.16)));
+                const insetX = Math.min(base, Math.max(4, Math.floor((rw - 4) / 2)));
+                const insetY = Math.min(base, Math.max(4, Math.floor((rh - 4) / 2)));
+                frame.insetLeft = insetX;
+                frame.insetRight = insetX;
+                frame.insetTop = insetY;
+                frame.insetBottom = insetY;
+            }
+        }
+        return frame;
+    }
+
+    private resolveUiFrame(key: 'btn_battle_card' | 'btn_square_icon'): SpriteFrame | null {
+        const manual = key === 'btn_battle_card' ? this.btnBattleCardSprite : this.btnSquareIconSprite;
+        const frame = manual || this.uiFramesMap.get(key) || null;
+        return this.ensureSlicedSpriteFrame(frame);
+    }
+
+    private loadUiFrames() {
+        this.ensureResourcesBundle().then((bundle) => {
+            if (!bundle || !this.isValid) return;
+            bundle.loadDir('ui', SpriteFrame, (err, frames) => {
+                if (!this.isValid) return;
+                if (err) {
+                    console.warn('[GamePrototype] Failed to load ui frames:', err);
+                    return;
+                }
+                this.uiFramesMap.clear();
+                for (const frame of frames) {
+                    if (!frame) continue;
+                    const rawName = (frame.name || '').replace(/\/spriteFrame$/, '');
+                    const baseName = (rawName.split('/').pop() || rawName).replace(/\.[^.]+$/, '');
+                    if (!baseName) continue;
+                    this.ensureSlicedSpriteFrame(frame);
+                    this.uiFramesMap.set(baseName, frame);
+                }
+                this.refreshAutoUiButtons();
+            });
+        });
+    }
+
+    private refreshAutoUiButtons() {
+        const alive: UIButtonHandle[] = [];
+        for (const handle of this.styledButtonHandles) {
+            if (!handle.node || !handle.node.isValid) continue;
+            if (handle.autoSpriteKey && !handle.spriteFrame) {
+                const frame = this.resolveUiFrame(handle.autoSpriteKey);
+                if (frame) {
+                    this.applyCustomSpriteToButton(handle, frame);
+                    continue;
+                }
+                alive.push(handle);
+            }
+        }
+        this.styledButtonHandles = alive;
+    }
+
+    private applyCustomSpriteToButton(handle: UIButtonHandle, frame: SpriteFrame) {
+        if (!handle.node || !handle.node.isValid) return;
+        this.ensureSlicedSpriteFrame(frame);
+        handle.spriteFrame = frame;
+
+        if (handle.shadowLayer && handle.shadowLayer.isValid) {
+            handle.shadowLayer.active = false;
+        }
+        if (handle.highlightLayer && handle.highlightLayer.isValid) {
+            handle.highlightLayer.active = false;
+        }
+
+        let sp = handle.bodyLayer.isValid ? handle.bodyLayer.getComponent(Sprite) : null;
+        if (!sp) {
+            const oldBody = handle.bodyLayer;
+            const siblingIndex = oldBody && oldBody.isValid ? oldBody.getSiblingIndex() : 0;
+            const newBody = this.createNode(handle.node, 'BodyLayer', 0, 0);
+            newBody.addComponent(UITransform).setContentSize(handle.width, handle.height);
+            newBody.setSiblingIndex(siblingIndex);
+            this.setLayerRecursively(newBody);
+            if (oldBody && oldBody.isValid) {
+                oldBody.destroy();
+            }
+            handle.bodyLayer = newBody;
+            sp = newBody.addComponent(Sprite);
+        }
+
+        sp.type = Sprite.Type.SLICED;
+        sp.sizeMode = Sprite.SizeMode.CUSTOM;
+        sp.spriteFrame = frame;
+        sp.color = Color.WHITE;
+
+        const prevState = handle.state ?? 'normal';
+        handle.state = undefined;
+        this.setButtonState(handle, prevState);
     }
 
     private resolveAnimFrames(manualFrames: SpriteFrame[] | undefined, key: string): SpriteFrame[] {
@@ -1870,29 +2017,33 @@ export class GamePrototype extends Component {
         this.menuAdNoticeLabel.enableWrapText = false;
 
         const powerPanel = this.createPanel(
-            topLayout, 'MenuPowerPanel', -144, 0, 380, 68, false, false, this.panelDarkGoldSprite
+            topLayout, 'MenuPowerPanel', -180, 0, 304, 76, false, false, null
         );
-        this.menuPowerLabel = this.createLabel(powerPanel, '', 0, 13, 17, THEME.HIGHLIGHT_GOLD);
-        this.menuPowerLabel.node.getComponent(UITransform)!.setContentSize(348, 28);
-        this.menuGoldLabel = this.createLabel(powerPanel, '', -20, -14, 16, THEME.GOLD_AMBER);
-        this.menuGoldLabel.node.getComponent(UITransform)!.setContentSize(272, 26);
+        this.menuPowerLabel = this.createLabel(powerPanel, '', 0, 15, 17, THEME.HIGHLIGHT_GOLD);
+        this.menuPowerLabel.node.getComponent(UITransform)!.setContentSize(268, 28);
+        this.menuPowerLabel.enableWrapText = false;
+        this.menuPowerLabel.overflow = Label.Overflow.SHRINK;
+        this.menuGoldLabel = this.createLabel(powerPanel, '', 0, -15, 16, THEME.GOLD_AMBER);
+        this.menuGoldLabel.node.getComponent(UITransform)!.setContentSize(268, 26);
+        this.menuGoldLabel.enableWrapText = false;
+        this.menuGoldLabel.overflow = Label.Overflow.SHRINK;
         this.menuAdGoldButton = this.createStyledButton(
-            powerPanel, 'MenuAdGoldButton', 158, -14, 52, 48,
+            topLayout, 'MenuAdGoldButton', 22, 0, 76, 76,
             () => this.claimDailyAdGold(), THEME.GOLD_AMBER, 52
         );
-        this.createLabel(this.menuAdGoldButton.node, '+', 0, 8, 22, THEME.TEXT_WARM_WHITE);
+        this.createLabel(this.menuAdGoldButton.node, '+', 0, 12, 20, THEME.TEXT_WARM_WHITE);
         this.menuAdGoldRemainingLabel = this.createLabel(
             this.menuAdGoldButton.node,
             `${DAILY_AD_GOLD_LIMIT - this.save.dailyAdGoldCount}/5`,
             0,
-            -13,
+            -14,
             13,
             THEME.TEXT_WARM_WHITE
         );
-        this.menuAdGoldRemainingLabel.node.getComponent(UITransform)!.setContentSize(52, 18);
+        this.menuAdGoldRemainingLabel.node.getComponent(UITransform)!.setContentSize(48, 18);
 
         const settings = this.createStyledButton(
-            topLayout, 'MenuSettings', 274, 0, 120, 68,
+            topLayout, 'MenuSettings', 274, 0, 120, 76,
             () => this.openSettingsModal(),
             THEME.BORDER_GOLD,
             84,
@@ -1960,7 +2111,7 @@ export class GamePrototype extends Component {
         this.menuSignInRedDot = this.createRedDot(daily.node, 'SignInAvailableDot', 44, 32);
 
         this.menuSidebarButton = this.createStyledButton(
-            gameRoot, 'MenuSidebarReward', -274, 48, 116, 76,
+            gameRoot, 'MenuSidebarReward', -274, 48, 124, 92,
             () => this.openSidebarRewardModal(),
             THEME.GOLD_AMBER,
             84,
@@ -1971,7 +2122,7 @@ export class GamePrototype extends Component {
         this.menuSidebarButton.node.active = this.sidebarSupported;
 
         const gallery = this.createStyledButton(
-            gameRoot, 'MenuGallery', 274, 158, 116, 92,
+            gameRoot, 'MenuGallery', 274, 158, 124, 92,
             () => this.openGallery(),
             THEME.SILVER_BLUE,
             84,
@@ -2003,37 +2154,39 @@ export class GamePrototype extends Component {
 
         // 5. 关卡选择区（切关箭头位于卡片外部两侧，间距 16px >= 14px）
         const stageCard = this.createStyledButton(
-            gameRoot, 'MenuStageCard', 0, -170, 468, 140,
+            gameRoot, 'MenuStageCard', 0, -166, 468, 172,
             () => this.openStageSelect(),
             THEME.BORDER_GOLD,
             84,
             'default',
             this.panelDarkGoldSprite
         );
-        this.menuStageLabel = this.createLabel(stageCard.node, '', 0, 18, 23, THEME.HIGHLIGHT_GOLD, 2);
-        this.menuStageLabel.node.getComponent(UITransform)!.setContentSize(432, 36);
-        this.menuStageHintLabel = this.createLabel(stageCard.node, '点击查看全部已解锁关卡', 0, -22, 15, THEME.TEXT_WARM_GRAY, 2);
-        this.menuStageHintLabel.node.getComponent(UITransform)!.setContentSize(432, 28);
-        this.menuNextUnlockLabel = this.createLabel(stageCard.node, '', 0, -50, 13, THEME.TEXT_WARM_GRAY, 2);
-        this.menuNextUnlockLabel.node.getComponent(UITransform)!.setContentSize(440, 22);
+        this.menuStageLabel = this.createLabel(stageCard.node, '', 0, 21, 22, THEME.HIGHLIGHT_GOLD, 2);
+        this.menuStageLabel.node.getComponent(UITransform)!.setContentSize(356, 32);
+        this.menuStageHintLabel = this.createLabel(stageCard.node, '点击查看全部已解锁关卡', 0, -5, 14, THEME.TEXT_WARM_GRAY, 2);
+        this.menuStageHintLabel.node.getComponent(UITransform)!.setContentSize(356, 22);
+        this.menuNextUnlockLabel = this.createLabel(stageCard.node, '', 0, -27, 12, THEME.TEXT_WARM_GRAY, 2);
+        this.menuNextUnlockLabel.node.getComponent(UITransform)!.setContentSize(356, 20);
 
         const previousStage = this.createStyledButton(
-            gameRoot, 'MenuPreviousStage', -292, -170, 84, 84,
+            gameRoot, 'MenuPreviousStage', -292, -166, 84, 84,
             () => this.changeMenuStage(-1),
             THEME.SILVER_BLUE,
             84,
             'secondarySlate',
-            this.btnSecondarySlateSprite
+            undefined,
+            'btn_square_icon'
         );
         this.createLabel(previousStage.node, '‹', 0, 2, 40, THEME.HIGHLIGHT_GOLD, 2);
 
         const nextStage = this.createStyledButton(
-            gameRoot, 'MenuNextStage', 292, -170, 84, 84,
+            gameRoot, 'MenuNextStage', 292, -166, 84, 84,
             () => this.changeMenuStage(1),
             THEME.SILVER_BLUE,
             84,
             'secondarySlate',
-            this.btnSecondarySlateSprite
+            undefined,
+            'btn_square_icon'
         );
         this.createLabel(nextStage.node, '›', 0, 2, 40, THEME.HIGHLIGHT_GOLD, 2);
 
@@ -2041,7 +2194,7 @@ export class GamePrototype extends Component {
         const endlessUnlocked = this.save.maxCompletedStage >= 30;
         if (endlessUnlocked) {
             this.menuEndlessButton = this.createStyledButton(
-                gameRoot, 'MenuEndlessShortcut', 0, -282, 340, 60,
+                gameRoot, 'MenuEndlessShortcut', 0, -290, 340, 60,
                 () => this.startEndless(),
                 THEME.GOLD_AMBER,
                 84,
@@ -2051,7 +2204,7 @@ export class GamePrototype extends Component {
             this.createLabel(this.menuEndlessButton.node, '极限模式 · 快速挑战', 0, 0, 17, THEME.HIGHLIGHT_GOLD, 2);
         }
 
-        const startBtnY = endlessUnlocked ? -394 : -358;
+        const startBtnY = endlessUnlocked ? -398 : -358;
         const startBtnH = endlessUnlocked ? 98 : 100;
         this.menuStartButton = this.createStyledButton(
             gameRoot, 'MenuStartBattle', 0, startBtnY, 436, startBtnH,
@@ -2851,7 +3004,7 @@ export class GamePrototype extends Component {
         this.goldValueLabel.verticalAlign = Label.VerticalAlign.CENTER;
         this.goldValueLabel.enableWrapText = false;
 
-        const topPanel = this.createPanel(topHudLayout, 'TopHudPanel', -147, 35, 392, 62, true, false);
+        const topPanel = this.createPanel(topHudLayout, 'TopHudPanel', -156, 35, 364, 64, true, false);
         this.infoLabel = this.createLabel(topPanel, '', 0, 12, 15, THEME.TEXT_WARM_WHITE);
         const infoTf = this.infoLabel.node.getComponent(UITransform)!;
         infoTf.setContentSize(368, 40);
@@ -2861,31 +3014,46 @@ export class GamePrototype extends Component {
         this.progressBar = this.createNode(topPanel, 'StageProgress', 0, -15);
         this.progressBar.addComponent(UITransform).setContentSize(356, 12);
 
-        const campBtn = this.createStyledButton(topHudLayout, 'CampButton', 92, 35, 84, 62, () => this.openCamp());
-        this.createLabel(campBtn.node, '营地\n军械', 0, 0, 15, THEME.TEXT_WARM_WHITE);
+        const campBtn = this.createStyledButton(
+            topHudLayout, 'CampButton', 72, 35, 78, 64,
+            () => this.openCamp(), undefined, 84, 'secondarySlate', undefined, 'btn_square_icon'
+        );
+        const campLabel = this.createLabel(campBtn.node, '营地\n军械', 0, 0, 14, THEME.TEXT_WARM_WHITE);
+        campLabel.lineHeight = 17;
 
-        const stageBtn = this.createStyledButton(topHudLayout, 'StageSelectButton', 180, 35, 84, 62, () => this.openStageSelect());
-        this.createLabel(stageBtn.node, '选关\n极限', 0, 0, 15, THEME.TEXT_WARM_WHITE);
+        const stageBtn = this.createStyledButton(
+            topHudLayout, 'StageSelectButton', 156, 35, 78, 64,
+            () => this.openStageSelect(), undefined, 84, 'secondarySlate', undefined, 'btn_square_icon'
+        );
+        const stageLabel = this.createLabel(stageBtn.node, '选关\n极限', 0, 0, 14, THEME.TEXT_WARM_WHITE);
+        stageLabel.lineHeight = 17;
 
-        const pauseBtn = this.createStyledButton(topHudLayout, 'PauseButton', 265, 35, 84, 62, () => this.openPauseModal());
+        const pauseBtn = this.createStyledButton(
+            topHudLayout, 'PauseButton', 240, 35, 78, 64,
+            () => this.openPauseModal(), undefined, 84, 'secondarySlate', undefined, 'btn_square_icon'
+        );
         const pauseIcon = this.createNode(pauseBtn.node, 'PauseGlyph', 0, 10);
         const pg = pauseIcon.addComponent(Graphics);
         pg.fillColor = THEME.HIGHLIGHT_GOLD;
         pg.roundRect(-7, -7, 4, 14, 2);
         pg.roundRect(3, -7, 4, 14, 2);
         pg.fill();
-        this.createLabel(pauseBtn.node, '暂停', 0, -14, 14, THEME.TEXT_WARM_WHITE);
+        const pauseLabel = this.createLabel(pauseBtn.node, '暂停', 0, -10, 14, THEME.TEXT_WARM_WHITE);
+        pauseLabel.node.getComponent(UITransform)!.setContentSize(50, 18);
 
         this.speedButton = this.createStyledButton(
             topHudLayout,
             'GameSpeedButton',
-            331,
+            320,
             35,
-            48,
-            62,
+            66,
+            64,
             () => this.toggleGameSpeed(),
             THEME.SILVER_BLUE,
-            48
+            48,
+            'secondarySlate',
+            undefined,
+            'btn_square_icon'
         );
         this.speedToggleLabel = this.createLabel(
             this.speedButton.node,
@@ -2895,7 +3063,7 @@ export class GamePrototype extends Component {
             15,
             THEME.TEXT_WARM_WHITE
         );
-        this.speedToggleLabel.node.getComponent(UITransform)!.setContentSize(44, 38);
+        this.speedToggleLabel.node.getComponent(UITransform)!.setContentSize(38, 36);
         this.speedToggleLabel.enableWrapText = false;
         this.refreshSpeedToggle();
 
@@ -2976,7 +3144,11 @@ export class GamePrototype extends Component {
             326,
             70,
             () => this.upgradeHero(),
-            THEME.ALLY_GREEN
+            THEME.ALLY_GREEN,
+            84,
+            'default',
+            undefined,
+            'btn_battle_card'
         );
         this.upgradeLabel = this.createLabel(this.upgradeButton.node, '', 0, 0, 16, THEME.TEXT_WARM_WHITE);
 
@@ -2988,7 +3160,11 @@ export class GamePrototype extends Component {
             326,
             70,
             () => this.toggleWeapon(),
-            THEME.SILVER_BLUE
+            THEME.SILVER_BLUE,
+            84,
+            'default',
+            undefined,
+            'btn_battle_card'
         );
         this.weaponIconNode = this.createNode(this.weaponButton.node, 'WeaponStateIcon', -122, 0);
         this.drawWeaponStateIcon(this.weaponIconNode, this.weapon);
@@ -3009,7 +3185,11 @@ export class GamePrototype extends Component {
                 326,
                 70,
                 () => this.castSkill(this.skillLoadout[slot]),
-                THEME.SILVER_BLUE
+                THEME.SILVER_BLUE,
+                84,
+                'default',
+                undefined,
+                'btn_battle_card'
             );
             this.skillButtons.push(btn);
             const icon = this.createNode(btn.node, `SkillSlotIcon${slot + 1}`, -122, 0);
@@ -3273,9 +3453,9 @@ export class GamePrototype extends Component {
                 panel,
                 `GalleryTab_${index}`,
                 (index - 1) * 200,
-                386,
+                374,
                 184,
-                84,
+                68,
                 () => {
                     selectedCategory = index;
                     enemyPage = 0;
@@ -3290,11 +3470,11 @@ export class GamePrototype extends Component {
             const label = this.createLabel(tab.node, name, 0, 0, 17, THEME.TEXT_WARM_WHITE);
             tabLabels.push(label);
             const border = this.createNode(tab.node, 'SelectedGoldBorder');
-            border.addComponent(UITransform).setContentSize(184, 84);
+            border.addComponent(UITransform).setContentSize(184, 68);
             const borderGraphics = border.addComponent(Graphics);
             borderGraphics.strokeColor = THEME.HIGHLIGHT_GOLD;
             borderGraphics.lineWidth = 3;
-            borderGraphics.roundRect(-91, -41, 182, 82, 10);
+            borderGraphics.roundRect(-91, -33, 182, 66, 10);
             borderGraphics.stroke();
             border.active = false;
             tabBorders.push(border);
@@ -3309,7 +3489,7 @@ export class GamePrototype extends Component {
         const galleryCardHeight = 236;
         const cardPosition = (index: number) => ({
             x: index % 2 === 0 ? -148 : 148,
-            y: 203 - Math.floor(index / 2) * 251
+            y: 190 - Math.floor(index / 2) * 244
         });
 
         const createStatusTag = (card: Node, unlocked: boolean) => {
@@ -3604,7 +3784,7 @@ export class GamePrototype extends Component {
 
         const panel = this.createPanel(overlay, 'SignInPanel', 0, 0, 640, 800, true, true);
         this.createLabel(panel, '七日签到', 0, 328, 30, THEME.HIGHLIGHT_GOLD);
-        const close = this.createStyledButton(panel, 'SignInClose', 270, 320, 76, 72, () => this.closeModal(), THEME.ENEMY_RED);
+        const close = this.createStyledButton(panel, 'SignInClose', 270, 332, 76, 68, () => this.closeModal(), THEME.ENEMY_RED);
         this.createLabel(close.node, '关闭', 0, 0, 15, THEME.TEXT_WARM_WHITE);
         const today = this.getLocalDateString();
         const signedInToday = this.save.lastSignInDate === today;
@@ -3612,11 +3792,11 @@ export class GamePrototype extends Component {
             panel,
             signedInToday ? '今日已签到，明天再来领取奖励' : `七日签到进度 ${this.save.signInDays}/7`,
             0,
-            270,
+            276,
             17,
             THEME.TEXT_WARM_WHITE
         );
-        hint.node.getComponent(UITransform)!.setContentSize(540, 34);
+        hint.node.getComponent(UITransform)!.setContentSize(420, 34);
 
         SIGN_IN_REWARDS.forEach((reward, index) => {
             const row = this.createPanel(panel, `SignInDay_${index + 1}`, 0, 218 - index * 60, 560, 52, true, false);
@@ -3682,10 +3862,10 @@ export class GamePrototype extends Component {
 
         const panel = this.createPanel(overlay, 'DailyTasksPanel', 0, 0, 640, 760, true, true);
         this.createLabel(panel, '每日任务', 0, 310, 30, THEME.HIGHLIGHT_GOLD);
-        const close = this.createStyledButton(panel, 'DailyTasksClose', 270, 300, 76, 72, () => this.closeModal(), THEME.ENEMY_RED);
+        const close = this.createStyledButton(panel, 'DailyTasksClose', 270, 312, 76, 68, () => this.closeModal(), THEME.ENEMY_RED);
         this.createLabel(close.node, '关闭', 0, 0, 15, THEME.TEXT_WARM_WHITE);
-        const dateLabel = this.createLabel(panel, `每日 0 点重置 · ${this.getLocalDateString()}`, 0, 255, 17, THEME.TEXT_WARM_WHITE);
-        dateLabel.node.getComponent(UITransform)!.setContentSize(540, 34);
+        const dateLabel = this.createLabel(panel, `每日 0 点重置 · ${this.getLocalDateString()}`, 0, 252, 17, THEME.TEXT_WARM_WHITE);
+        dateLabel.node.getComponent(UITransform)!.setContentSize(420, 34);
 
         DAILY_TASKS.forEach((task, index) => {
             const row = this.createPanel(panel, `DailyTask_${index}`, 0, 150 - index * 132, 580, 116, true, false);
@@ -3790,8 +3970,8 @@ export class GamePrototype extends Component {
         this.pushModal('sidebarReward', overlay);
 
         const panel = this.createPanel(overlay, 'SidebarRewardPanel', 0, 0, 640, 680, true, true);
-        const title = this.createLabel(panel, '抖音首页侧边栏入口奖励', -8, 270, 24, THEME.HIGHLIGHT_GOLD);
-        title.node.getComponent(UITransform)!.setContentSize(520, 44);
+        const title = this.createLabel(panel, '抖音首页侧边栏入口奖励', -38, 270, 24, THEME.HIGHLIGHT_GOLD);
+        title.node.getComponent(UITransform)!.setContentSize(420, 44);
         const close = this.createStyledButton(panel, 'SidebarRewardClose', 270, 270, 76, 72, () => this.closeModal(), THEME.ENEMY_RED);
         this.createLabel(close.node, '关闭', 0, 0, 15, THEME.TEXT_WARM_WHITE);
 
@@ -4256,7 +4436,11 @@ export class GamePrototype extends Component {
                 212,
                 84,
                 () => this.summon(type),
-                cfg.color
+                cfg.color,
+                84,
+                'default',
+                undefined,
+                'btn_battle_card'
             );
             this.soldierButtons[type] = btn;
 
@@ -7942,7 +8126,10 @@ export class GamePrototype extends Component {
         const body = this.createNode(node, 'BodyLayer', 0, 0);
         body.addComponent(UITransform).setContentSize(width, height);
         if (customSprite) {
+            shadow.active = false;
+            this.ensureSlicedSpriteFrame(customSprite);
             const sp = body.addComponent(Sprite);
+            sp.type = Sprite.Type.SLICED;
             sp.sizeMode = Sprite.SizeMode.CUSTOM;
             sp.spriteFrame = customSprite;
             sp.color = Color.WHITE;
@@ -7998,12 +8185,29 @@ export class GamePrototype extends Component {
         accentColor?: Color,
         minWidth = 84,
         variant: UIButtonVariant = 'default',
-        customSprite?: SpriteFrame | null
+        customSprite?: SpriteFrame | null,
+        autoSpriteKey?: 'btn_battle_card' | 'btn_square_icon'
     ): UIButtonHandle {
         const w = Math.max(minWidth, width);
         const h = Math.max(56, height);
         const node = this.createNode(parent, name, x, y);
         node.addComponent(UITransform).setContentSize(w, h);
+
+        const frameName = customSprite?.name ?? '';
+        const inset = autoSpriteKey === 'btn_square_icon'
+            ? { x: 14, y: 14 }
+            : customSprite === this.btnPrimaryGoldSprite || frameName === 'btnPrimaryGoldSprite'
+                ? { x: 28, y: 24 }
+                : customSprite === this.btnSecondarySlateSprite || frameName === 'btnSecondarySlateSprite'
+                    ? { x: 22, y: 18 }
+                    : autoSpriteKey === 'btn_battle_card' || frameName === 'btn_battle_card'
+                        ? { x: 18, y: 14 }
+                        : { x: 14, y: 10 };
+        (node as any).__labelSafeSize = { width: Math.max(1, w - inset.x * 2), height: Math.max(1, h - inset.y * 2) };
+
+        const resolvedSprite = customSprite
+            ? this.ensureSlicedSpriteFrame(customSprite)
+            : (autoSpriteKey ? this.resolveUiFrame(autoSpriteKey) : null);
 
         const shadowLayer = this.createNode(node, 'ShadowLayer', 0, -4);
         shadowLayer.addComponent(UITransform).setContentSize(w, h);
@@ -8011,13 +8215,17 @@ export class GamePrototype extends Component {
         sg.fillColor = THEME.DROP_SHADOW;
         sg.roundRect(-w / 2, -h / 2, w, h, 10);
         sg.fill();
+        if (resolvedSprite) {
+            shadowLayer.active = false;
+        }
 
         const bodyLayer = this.createNode(node, 'BodyLayer', 0, 0);
         bodyLayer.addComponent(UITransform).setContentSize(w, h);
-        if (customSprite) {
+        if (resolvedSprite) {
             const sp = bodyLayer.addComponent(Sprite);
+            sp.type = Sprite.Type.SLICED;
             sp.sizeMode = Sprite.SizeMode.CUSTOM;
-            sp.spriteFrame = customSprite;
+            sp.spriteFrame = resolvedSprite;
             sp.color = Color.WHITE;
         } else {
             bodyLayer.addComponent(Graphics);
@@ -8025,7 +8233,9 @@ export class GamePrototype extends Component {
 
         const highlightLayer = this.createNode(node, 'HighlightLayer', 0, 0);
         highlightLayer.addComponent(UITransform).setContentSize(w, h);
-        if (!customSprite) {
+        if (resolvedSprite) {
+            highlightLayer.active = false;
+        } else {
             const hg = highlightLayer.addComponent(Graphics);
             hg.strokeColor = THEME.INNER_HIGHLIGHT;
             hg.lineWidth = 1;
@@ -8052,12 +8262,22 @@ export class GamePrototype extends Component {
             button: btn,
             bodyLayer,
             highlightLayer,
+            shadowLayer,
             width: w,
             height: h,
             accentColor,
             variant,
-            spriteFrame: customSprite ?? null
+            spriteFrame: resolvedSprite ?? null,
+            autoSpriteKey
         };
+        if (autoSpriteKey && !resolvedSprite) {
+            if (this.styledButtonHandles.length > 64) {
+                this.styledButtonHandles = this.styledButtonHandles.filter(
+                    (entry) => entry.node && entry.node.isValid && entry.autoSpriteKey && !entry.spriteFrame
+                );
+            }
+            this.styledButtonHandles.push(handle);
+        }
         this.setButtonState(handle, 'normal');
         return handle;
     }
@@ -8070,8 +8290,17 @@ export class GamePrototype extends Component {
         handle.button.interactable = !disabled;
 
         if (handle.spriteFrame) {
+            this.ensureSlicedSpriteFrame(handle.spriteFrame);
+            if (handle.shadowLayer && handle.shadowLayer.isValid) {
+                handle.shadowLayer.active = false;
+            }
+            if (handle.highlightLayer && handle.highlightLayer.isValid) {
+                handle.highlightLayer.active = false;
+            }
             const sp = handle.bodyLayer.getComponent(Sprite);
             if (sp) {
+                sp.type = Sprite.Type.SLICED;
+                sp.sizeMode = Sprite.SizeMode.CUSTOM;
                 sp.color = disabled
                     ? THEME.DISABLED_GRAY
                     : state === 'selected'
@@ -8227,14 +8456,18 @@ export class GamePrototype extends Component {
         const node = this.createNode(parent, 'Label', x, y);
         const tf = node.getComponent(UITransform) || node.addComponent(UITransform);
         tf.setAnchorPoint(0.5, 0.5);
-        tf.setContentSize(Math.max(tf.width, 80), Math.max(36, fontSize + 18));
+        const safeSize = (parent as any).__labelSafeSize as { width: number; height: number } | undefined;
+        tf.setContentSize(
+            safeSize?.width ?? Math.max(tf.width, 80),
+            safeSize?.height ?? Math.max(36, fontSize + 18)
+        );
         const label = node.addComponent(Label);
         label.string = text;
         label.fontSize = fontSize;
         label.lineHeight = Math.max(fontSize + 10, 28);
         label.horizontalAlign = Label.HorizontalAlign.CENTER;
         label.verticalAlign = Label.VerticalAlign.CENTER;
-        label.overflow = Label.Overflow.NONE;
+        label.overflow = Label.Overflow.SHRINK;
         label.color = color;
         this.labelBaseColors.set(label, color.clone());
         if (outlineWidth > 0) {
