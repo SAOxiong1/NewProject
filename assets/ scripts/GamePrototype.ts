@@ -87,6 +87,20 @@ import {
     drawWeaponStateIcon as paintWeaponStateIcon,
     drawBufferedBar as paintBufferedBar
 } from './game/ui_icons';
+import {
+    type ModalHost,
+    openSignInModalView,
+    openDailyTasksModalView,
+    openStageSelectModalView
+} from './game/ui_modals';
+import { openGalleryModalView } from './game/ui_gallery';
+import {
+    type CampUIHandles,
+    type CampModalContext,
+    createEmptyCampUIHandles,
+    openCampModalView,
+    refreshCampModalUI
+} from './game/ui_camp';
 const { ccclass, property } = _decorator;
 
 @ccclass('GamePrototype')
@@ -549,20 +563,7 @@ export class GamePrototype extends Component {
     private soldierButtonLabels: Partial<Record<SoldierType, Label>> = {};
     private soldierCostLabels: Partial<Record<SoldierType, Label>> = {};
     private soldierButtons: Partial<Record<SoldierType, UIButtonHandle>> = {};
-    private campGoldLabel: Label | null = null;
-    private campWeaponLabel: Label | null = null;
-    private campWeaponIconNode: Node | null = null;
-    private campBladeButton: UIButtonHandle | null = null;
-    private campWeaponCompareBg: Partial<Record<WeaponType, Graphics>> = {};
-    private campWeaponCompareStatus: Partial<Record<WeaponType, Label>> = {};
-    private campSlotLabels: Label[] = [];
-    private campSlotButtons: UIButtonHandle[] = [];
-    private campSlotIconNodes: Node[] = [];
-    private campUpgradeLabels: Partial<Record<PermanentUpgrade, Label>> = {};
-    private campUpgradeButtons: Partial<Record<PermanentUpgrade, UIButtonHandle>> = {};
-    private campSkillLabels: Partial<Record<SkillType, Label>> = {};
-    private campSkillButtons: Partial<Record<SkillType, UIButtonHandle>> = {};
-    private campSkillIconNodes: Partial<Record<SkillType, Node>> = {};
+    private campHandles: CampUIHandles = createEmptyCampUIHandles();
     private weaponIconNode: Node | null = null;
     private labelBaseColors = new WeakMap<Label, Color>();
     private shakeTrauma = 0;
@@ -1932,18 +1933,7 @@ export class GamePrototype extends Component {
         this.skillButtons = [];
         this.skillCooldownBars = [];
         this.resultNextBtnHandle = null;
-        this.campGoldLabel = null;
-        this.campWeaponLabel = null;
-        this.campWeaponIconNode = null;
-        this.campBladeButton = null;
-        this.campSlotLabels = [];
-        this.campSlotButtons = [];
-        this.campSlotIconNodes = [];
-        this.campUpgradeLabels = {};
-        this.campUpgradeButtons = {};
-        this.campSkillLabels = {};
-        this.campSkillButtons = {};
-        this.campSkillIconNodes = {};
+        this.campHandles = createEmptyCampUIHandles();
         this.weaponIconNode = null;
         this.skillIconNodes = [];
         this.menuPowerLabel = null;
@@ -2974,332 +2964,75 @@ export class GamePrototype extends Component {
         this.setLayerRecursively(overlay);
     }
 
+    private getModalHost(): ModalHost {
+        return {
+            gameRoot: this.gameRoot ?? null,
+            createNode: (p, n, px, py) => this.createNode(p, n, px, py),
+            createPanel: (p, n, px, py, w, h, primary, epic, sprite) => this.createPanel(p, n, px, py, w, h, primary, epic, sprite),
+            createStyledButton: (p, n, px, py, w, h, cb, accent, minW, variant, sprite, autoKey) =>
+                this.createStyledButton(p, n, px, py, w, h, cb, accent, minW, variant, sprite, autoKey),
+            createLabel: (p, text, px, py, size, color, outline) => this.createLabel(p, text, px, py, size, color, outline),
+            setButtonState: (handle, state) => this.setButtonState(handle, state),
+            pushModal: (type, node) => this.pushModal(type, node),
+            closeModal: () => this.closeModal(),
+            setLayerRecursively: (node) => this.setLayerRecursively(node)
+        };
+    }
+
+    private getCampModalContext(): CampModalContext {
+        return {
+            host: this.getModalHost(),
+            save: this.save,
+            currentWeapon: this.weapon,
+            activeSkillSlot: this.activeSkillSlot,
+            setActiveSkillSlot: (slot) => { this.activeSkillSlot = slot; },
+            skillNames: this.SKILL_NAMES,
+            skillCooldowns: this.SKILL_COOLDOWNS,
+            handles: this.campHandles,
+            drawWeaponStateIcon: (node, weapon) => this.drawWeaponStateIcon(node, weapon),
+            drawSkillIcon: (node, skill, size) => this.drawSkillIcon(node, skill, size),
+            drawEmptySkillIcon: (node, size) => this.drawEmptySkillIcon(node, size),
+            getUpgradeLevel: (type) => this.getUpgradeLevel(type),
+            getUpgradeMaxLevel: (type) => this.getUpgradeMaxLevel(type),
+            getUpgradeCost: (type) => this.getUpgradeCost(type),
+            isSkillUnlocked: (skill) => this.isSkillUnlocked(skill),
+            skillUnlockDescription: (skill) => this.skillUnlockDescription(skill),
+            onPurchaseOrEquipBlade: () => this.purchaseOrEquipBlade(),
+            onBuyPermanentUpgrade: (type) => this.buyPermanentUpgrade(type),
+            onEquipSkill: (skill) => this.equipSkill(skill)
+        };
+    }
+
     private openGallery() {
-        if (!this.gameRoot?.isValid) return;
-        const overlay = this.createNode(this.gameRoot, 'GalleryOverlay');
-        overlay.addComponent(UITransform).setContentSize(720, 1280);
-        const shade = overlay.addComponent(Graphics);
-        shade.fillColor = new Color(8, 6, 5, 230);
-        shade.rect(-360, -640, 720, 1280);
-        shade.fill();
-        this.pushModal('gallery', overlay);
-
-        const panel = this.createPanel(overlay, 'GalleryPanel', 0, 0, 640, 1040, true, true);
-        this.createLabel(panel, '军团图鉴', 0, 466, 28, THEME.HIGHLIGHT_GOLD);
-        const close = this.createStyledButton(panel, 'GalleryClose', 270, 466, 84, 84, () => this.closeModal(), THEME.ENEMY_RED);
-        this.createLabel(close.node, '关闭', 0, 0, 15, THEME.TEXT_WARM_WHITE);
-
-        const categoryNames = ['我方兵种', '英雄技能', '敌军图鉴'];
-        const tabButtons: UIButtonHandle[] = [];
-        const tabLabels: Label[] = [];
-        const tabBorders: Node[] = [];
-        let selectedCategory = 0;
-        let enemyPage = 0;
-        let refreshGallery = () => {};
-        categoryNames.forEach((name, index) => {
-            const tab = this.createStyledButton(
-                panel,
-                `GalleryTab_${index}`,
-                (index - 1) * 200,
-                374,
-                184,
-                68,
-                () => {
-                    selectedCategory = index;
-                    enemyPage = 0;
-                    refreshGallery();
-                },
-                THEME.BORDER_GOLD,
-                84,
-                'secondarySlate',
-                this.btnSecondarySlateSprite
-            );
-            tabButtons.push(tab);
-            const label = this.createLabel(tab.node, name, 0, 0, 17, THEME.TEXT_WARM_WHITE);
-            tabLabels.push(label);
-            const border = this.createNode(tab.node, 'SelectedGoldBorder');
-            border.addComponent(UITransform).setContentSize(184, 68);
-            const borderGraphics = border.addComponent(Graphics);
-            borderGraphics.strokeColor = THEME.HIGHLIGHT_GOLD;
-            borderGraphics.lineWidth = 3;
-            borderGraphics.roundRect(-91, -33, 182, 66, 10);
-            borderGraphics.stroke();
-            border.active = false;
-            tabBorders.push(border);
-        });
-
-        const galleryContent = this.createNode(panel, 'GalleryContent');
-        const soldierCards = this.createNode(galleryContent, 'SoldierCards');
-        const skillCards = this.createNode(galleryContent, 'SkillCards');
-        const enemyCards = this.createNode(galleryContent, 'EnemyCards');
-        const enemyPageRoots: Node[] = [];
-        const galleryCardWidth = 286;
-        const galleryCardHeight = 236;
-        const cardPosition = (index: number) => ({
-            x: index % 2 === 0 ? -148 : 148,
-            y: 190 - Math.floor(index / 2) * 244
-        });
-
-        const createStatusTag = (card: Node, unlocked: boolean) => {
-            const tag = this.createNode(card, 'UnlockStatus', 0, 66);
-            tag.addComponent(UITransform).setContentSize(100, 26);
-            const graphics = tag.addComponent(Graphics);
-            graphics.fillColor = unlocked ? new Color(31, 75, 48, 240) : new Color(55, 49, 45, 240);
-            graphics.roundRect(-50, -13, 100, 26, 8);
-            graphics.fill();
-            graphics.strokeColor = unlocked ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_GRAY;
-            graphics.lineWidth = 1.5;
-            graphics.roundRect(-50, -13, 100, 26, 8);
-            graphics.stroke();
-            const label = this.createLabel(
-                tag,
-                unlocked ? '已解锁' : '未解锁',
-                0,
-                0,
-                13,
-                unlocked ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_GRAY
-            );
-            label.node.getComponent(UITransform)!.setContentSize(92, 22);
-        };
-
-        const drawLockMark = (parent: Node) => {
-            const lock = this.createNode(parent, 'GalleryLockMark', 0, 10);
-            lock.addComponent(UITransform).setContentSize(36, 36);
-            const graphics = lock.addComponent(Graphics);
-            graphics.strokeColor = THEME.TEXT_WARM_GRAY;
-            graphics.lineWidth = 3;
-            graphics.circle(0, 5, 7);
-            graphics.stroke();
-            graphics.fillColor = new Color(116, 106, 98, 255);
-            graphics.roundRect(-11, -11, 22, 17, 3);
-            graphics.fill();
-            graphics.fillColor = THEME.PANEL_BG;
-            graphics.circle(0, -3, 2);
-            graphics.fill();
-            graphics.rect(-1, -8, 2, 5);
-            graphics.fill();
-        };
-
-        const createGalleryCard = (
-            parent: Node,
-            name: string,
-            title: string,
-            detail: string,
-            unlocked: boolean,
-            position: { x: number; y: number },
-            drawPortrait: (portrait: Node) => void
-        ) => {
-            const card = this.createPanel(
-                parent,
-                name,
-                position.x,
-                position.y,
-                galleryCardWidth,
-                galleryCardHeight,
-                false,
-                unlocked
-            );
-            if (!unlocked) {
-                const tint = this.createNode(card, 'LockedCardTint');
-                tint.addComponent(UITransform).setContentSize(galleryCardWidth - 4, galleryCardHeight - 4);
-                const tintGraphics = tint.addComponent(Graphics);
-                tintGraphics.fillColor = new Color(7, 6, 6, 108);
-                tintGraphics.roundRect(
-                    -galleryCardWidth / 2 + 2,
-                    -galleryCardHeight / 2 + 2,
-                    galleryCardWidth - 4,
-                    galleryCardHeight - 4,
-                    9
-                );
-                tintGraphics.fill();
-            }
-
-            const portrait = this.createNode(card, 'GalleryPortrait', 0, 8);
-            portrait.addComponent(UITransform).setContentSize(92, 92);
-            drawPortrait(portrait);
-            if (!unlocked) {
-                const opacity = portrait.addComponent(UIOpacity);
-                opacity.opacity = 150;
-                drawLockMark(portrait);
-            }
-
-            const titleLabel = this.createLabel(
-                card,
-                title,
-                0,
-                101,
-                17,
-                unlocked ? THEME.TEXT_WARM_WHITE : THEME.TEXT_WARM_GRAY,
-                2
-            );
-            titleLabel.node.getComponent(UITransform)!.setContentSize(264, 28);
-            createStatusTag(card, unlocked);
-
-            const detailLabel = this.createLabel(
-                card,
-                detail,
-                0,
-                -82,
-                unlocked ? 13 : 12,
-                unlocked ? THEME.TEXT_WARM_WHITE : THEME.TEXT_WARM_GRAY,
-                2
-            );
-            detailLabel.node.getComponent(UITransform)!.setContentSize(264, 48);
-            return card;
-        };
-
-        (Object.keys(this.SOLDIER_CONFIG) as SoldierType[]).forEach((type, index) => {
-            const config = this.SOLDIER_CONFIG[type];
-            const unlocked = this.isSoldierUnlocked(type);
-            const detail = unlocked
-                ? `生命 ${config.hp} · 攻击 ${config.damage}\n费用 ${config.cost} 银`
-                : `通关第 ${this.SOLDIER_UNLOCK_STAGE[type]} 关解锁`;
-            createGalleryCard(
-                soldierCards,
-                `GallerySoldier_${type}`,
-                config.name,
-                detail,
-                unlocked,
-                cardPosition(index),
-                (portrait) => {
-                    const frame = this.getSoldierFrame(type);
-                    if (frame) {
-                        const sprite = portrait.addComponent(Sprite);
-                        sprite.sizeMode = Sprite.SizeMode.CUSTOM;
-                        sprite.spriteFrame = this.getCleanUnitFrame(frame);
-                        sprite.color = unlocked ? Color.WHITE : new Color(32, 28, 26, 210);
-                    } else {
-                        this.drawSoldierIcon(portrait, type);
-                        portrait.setScale(1.8, 1.8, 1);
-                    }
-                }
-            );
-        });
-
-        (Object.keys(this.SKILL_NAMES) as SkillType[]).forEach((skill, index) => {
-            const unlocked = this.isSkillUnlocked(skill);
-            const detail = unlocked
-                ? `冷却 ${this.SKILL_COOLDOWNS[skill]}s\n${SKILL_GALLERY_EFFECTS[skill]}`
-                : this.skillUnlockDescription(skill);
-            createGalleryCard(
-                skillCards,
-                `GallerySkill_${skill}`,
-                this.SKILL_NAMES[skill],
-                detail,
-                unlocked,
-                cardPosition(index),
-                (portrait) => {
-                    this.drawSkillIcon(portrait, skill, 84);
-                    if (!unlocked) {
-                        const iconOpacity = portrait.addComponent(UIOpacity);
-                        iconOpacity.opacity = 150;
-                    }
-                }
-            );
-        });
-
-        const enemyFrames: Record<EnemyType, SpriteFrame | null> = {
-            club: this.skeletonClubSprite,
-            archer: this.skeletonArcherSprite,
-            spear: this.skeletonSpearSprite,
-            swordShield: this.skeletonSwordShieldSprite,
-            axe: this.skeletonAxeSprite,
-            flail: this.skeletonFlailSprite,
-            trident: this.skeletonTridentSprite,
-            imp: this.skeletonImpSprite,
-            drum: this.skeletonDrumSprite
-        };
-        const enemyPageSize = 6;
-        const enemyPageCount = Math.ceil(ENEMY_TYPES.length / enemyPageSize);
-        for (let page = 0; page < enemyPageCount; page++) {
-            const pageRoot = this.createNode(enemyCards, `EnemyPage_${page + 1}`);
-            enemyPageRoots.push(pageRoot);
-            ENEMY_TYPES.slice(page * enemyPageSize, (page + 1) * enemyPageSize).forEach((type, index) => {
-                const config = ENEMY_CONFIG[type];
-                const unlocked = this.save.maxCompletedStage + 1 >= config.unlockStage;
-                const detail = unlocked
-                    ? ENEMY_GALLERY_HINTS[type]
-                    : `推进至第 ${config.unlockStage} 关遭遇后解锁`;
-                createGalleryCard(
-                    pageRoot,
-                    `GalleryEnemy_${type}`,
-                    ENEMY_GALLERY_NAMES[type],
-                    detail,
-                    unlocked,
-                    cardPosition(index),
-                    (portrait) => {
-                        const frame = enemyFrames[type] || this.orcSprite || this.trollSprite;
-                        if (!frame) return;
-                        const sprite = portrait.addComponent(Sprite);
-                        sprite.sizeMode = Sprite.SizeMode.CUSTOM;
-                        sprite.spriteFrame = this.getCleanUnitFrame(frame);
-                        sprite.color = unlocked ? Color.WHITE : new Color(32, 28, 26, 210);
-                    }
-                );
-            });
-            pageRoot.active = page === 0;
-        }
-
-        const previousPage = this.createStyledButton(
-            panel,
-            'GalleryPreviousPage',
-            -134,
-            -466,
-            96,
-            84,
-            () => {
-                enemyPage = Math.max(0, enemyPage - 1);
-                refreshGallery();
+        openGalleryModalView({
+            host: this.getModalHost(),
+            save: this.save,
+            btnSecondarySlateSprite: this.btnSecondarySlateSprite,
+            soldierConfig: this.SOLDIER_CONFIG,
+            soldierUnlockStage: this.SOLDIER_UNLOCK_STAGE,
+            skillNames: this.SKILL_NAMES,
+            skillCooldowns: this.SKILL_COOLDOWNS,
+            enemyFrames: {
+                club: this.skeletonClubSprite,
+                archer: this.skeletonArcherSprite,
+                spear: this.skeletonSpearSprite,
+                swordShield: this.skeletonSwordShieldSprite,
+                axe: this.skeletonAxeSprite,
+                flail: this.skeletonFlailSprite,
+                trident: this.skeletonTridentSprite,
+                imp: this.skeletonImpSprite,
+                drum: this.skeletonDrumSprite
             },
-            THEME.BORDER_GOLD,
-            84,
-            'secondarySlate',
-            this.btnSecondarySlateSprite
-        );
-        this.createLabel(previousPage.node, '‹', 0, 0, 32, THEME.HIGHLIGHT_GOLD);
-        const pageLabel = this.createLabel(panel, '', 0, -466, 17, THEME.TEXT_WARM_WHITE);
-        pageLabel.node.getComponent(UITransform)!.setContentSize(140, 32);
-        const nextPage = this.createStyledButton(
-            panel,
-            'GalleryNextPage',
-            134,
-            -466,
-            96,
-            84,
-            () => {
-                enemyPage = Math.min(enemyPageCount - 1, enemyPage + 1);
-                refreshGallery();
-            },
-            THEME.BORDER_GOLD,
-            84,
-            'secondarySlate',
-            this.btnSecondarySlateSprite
-        );
-        this.createLabel(nextPage.node, '›', 0, 0, 32, THEME.HIGHLIGHT_GOLD);
-
-        refreshGallery = () => {
-            soldierCards.active = selectedCategory === 0;
-            skillCards.active = selectedCategory === 1;
-            enemyCards.active = selectedCategory === 2;
-            tabButtons.forEach((tab, index) => {
-                const selected = index === selectedCategory;
-                this.setButtonState(tab, selected ? 'selected' : 'normal');
-                tabLabels[index].color = selected ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_WHITE;
-                tabBorders[index].active = selected;
-            });
-            enemyPageRoots.forEach((pageRoot, index) => {
-                pageRoot.active = selectedCategory === 2 && index === enemyPage;
-            });
-            const showEnemyPages = selectedCategory === 2;
-            previousPage.node.active = showEnemyPages;
-            nextPage.node.active = showEnemyPages;
-            pageLabel.node.active = showEnemyPages;
-            pageLabel.string = `第 ${enemyPage + 1} / ${enemyPageCount} 页`;
-            this.setButtonState(previousPage, enemyPage > 0 ? 'normal' : 'disabled');
-            this.setButtonState(nextPage, enemyPage < enemyPageCount - 1 ? 'normal' : 'disabled');
-        };
-        refreshGallery();
-        this.setLayerRecursively(overlay);
+            fallbackOrcSprite: this.orcSprite,
+            fallbackTrollSprite: this.trollSprite,
+            isSoldierUnlocked: (type) => this.isSoldierUnlocked(type),
+            isSkillUnlocked: (skill) => this.isSkillUnlocked(skill),
+            skillUnlockDescription: (skill) => this.skillUnlockDescription(skill),
+            getSoldierFrame: (type) => this.getSoldierFrame(type),
+            getCleanUnitFrame: (frame) => this.getCleanUnitFrame(frame),
+            drawSoldierIcon: (node, type) => this.drawSoldierIcon(node, type),
+            drawSkillIcon: (node, skill, size) => this.drawSkillIcon(node, skill, size)
+        });
     }
 
     private openComingSoonModal(entryName: string) {
@@ -3321,65 +3054,12 @@ export class GamePrototype extends Component {
     }
 
     private openSignInModal() {
-        if (!this.gameRoot?.isValid) return;
-        const overlay = this.createNode(this.gameRoot, 'SignInOverlay');
-        overlay.addComponent(UITransform).setContentSize(720, 1280);
-        const shade = overlay.addComponent(Graphics);
-        shade.fillColor = new Color(8, 6, 5, 230);
-        shade.rect(-360, -640, 720, 1280);
-        shade.fill();
-        this.pushModal('signIn', overlay);
-
-        const panel = this.createPanel(overlay, 'SignInPanel', 0, 0, 640, 800, true, true);
-        this.createLabel(panel, '七日签到', 0, 328, 30, THEME.HIGHLIGHT_GOLD);
-        const close = this.createStyledButton(panel, 'SignInClose', 270, 332, 76, 68, () => this.closeModal(), THEME.ENEMY_RED);
-        this.createLabel(close.node, '关闭', 0, 0, 15, THEME.TEXT_WARM_WHITE);
-        const today = this.getLocalDateString();
-        const signedInToday = this.save.lastSignInDate === today;
-        const hint = this.createLabel(
-            panel,
-            signedInToday ? '今日已签到，明天再来领取奖励' : `七日签到进度 ${this.save.signInDays}/7`,
-            0,
-            276,
-            17,
-            THEME.TEXT_WARM_WHITE
-        );
-        hint.node.getComponent(UITransform)!.setContentSize(420, 34);
-
-        SIGN_IN_REWARDS.forEach((reward, index) => {
-            const row = this.createPanel(panel, `SignInDay_${index + 1}`, 0, 218 - index * 60, 560, 52, true, false);
-            const dayLabel = this.createLabel(row, `第 ${index + 1} 天    +${reward} 金币`, -82, 0, 18, THEME.TEXT_WARM_WHITE);
-            dayLabel.node.getComponent(UITransform)!.setContentSize(350, 34);
-            const status = index < this.save.signInDays
-                ? '已领取'
-                : index === this.save.signInDays && !signedInToday && this.save.signInDays < SIGN_IN_REWARDS.length
-                    ? '今日可领'
-                    : index === this.save.signInDays && signedInToday ? '明日继续' : '待签到';
-            const statusLabel = this.createLabel(
-                row,
-                status,
-                207,
-                0,
-                16,
-                status === '今日可领' ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_GRAY
-            );
-            statusLabel.node.getComponent(UITransform)!.setContentSize(110, 30);
+        openSignInModalView({
+            host: this.getModalHost(),
+            save: this.save,
+            getLocalDateString: () => this.getLocalDateString(),
+            onClaimSignIn: () => this.claimSignInReward()
         });
-
-        const claim = this.createStyledButton(
-            panel,
-            'SignInClaim',
-            0,
-            -278,
-            360,
-            72,
-            () => this.claimSignInReward(),
-            THEME.ALLY_GREEN
-        );
-        this.createLabel(claim.node, this.save.signInDays >= SIGN_IN_REWARDS.length ? '七日奖励已领完' : '领取今日签到奖励', 0, 0, 19, THEME.TEXT_WARM_WHITE);
-        const canClaim = !signedInToday && this.save.signInDays < SIGN_IN_REWARDS.length;
-        this.setButtonState(claim, canClaim ? 'available' : 'disabled');
-        this.setLayerRecursively(overlay);
     }
 
     private claimSignInReward() {
@@ -3398,54 +3078,15 @@ export class GamePrototype extends Component {
     }
 
     private openDailyTasksModal() {
-        if (!this.gameRoot?.isValid) return;
-        if (this.resetDailyTasksIfNeeded()) this.savePersistentData();
-        const overlay = this.createNode(this.gameRoot, 'DailyTasksOverlay');
-        overlay.addComponent(UITransform).setContentSize(720, 1280);
-        const shade = overlay.addComponent(Graphics);
-        shade.fillColor = new Color(8, 6, 5, 230);
-        shade.rect(-360, -640, 720, 1280);
-        shade.fill();
-        this.pushModal('dailyTasks', overlay);
-
-        const panel = this.createPanel(overlay, 'DailyTasksPanel', 0, 0, 640, 760, true, true);
-        this.createLabel(panel, '每日任务', 0, 310, 30, THEME.HIGHLIGHT_GOLD);
-        const close = this.createStyledButton(panel, 'DailyTasksClose', 270, 312, 76, 68, () => this.closeModal(), THEME.ENEMY_RED);
-        this.createLabel(close.node, '关闭', 0, 0, 15, THEME.TEXT_WARM_WHITE);
-        const dateLabel = this.createLabel(panel, `每日 0 点重置 · ${this.getLocalDateString()}`, 0, 252, 17, THEME.TEXT_WARM_WHITE);
-        dateLabel.node.getComponent(UITransform)!.setContentSize(420, 34);
-
-        DAILY_TASKS.forEach((task, index) => {
-            const row = this.createPanel(panel, `DailyTask_${index}`, 0, 150 - index * 132, 580, 116, true, false);
-            const title = this.createLabel(row, task.title, -76, 26, 18, THEME.TEXT_WARM_WHITE);
-            title.node.getComponent(UITransform)!.setContentSize(360, 32);
-            const progress = Math.min(task.target, this.getDailyTaskProgress(index));
-            const progressLabel = this.createLabel(
-                row,
-                `进度 ${progress}/${task.target}    奖励 +${task.reward} 金币`,
-                -76,
-                -20,
-                15,
-                THEME.TEXT_WARM_GRAY
-            );
-            progressLabel.node.getComponent(UITransform)!.setContentSize(360, 30);
-            const claimed = this.save.dailyClaimed[index] === true;
-            const canClaim = !claimed && progress >= task.target;
-            const claim = this.createStyledButton(
-                row,
-                `DailyTaskClaim_${index}`,
-                210,
-                0,
-                128,
-                60,
-                () => this.claimDailyTask(index),
-                canClaim ? THEME.ALLY_GREEN : THEME.BORDER_GOLD
-            );
-            this.createLabel(claim.node, claimed ? '已领取' : canClaim ? '领取' : '未完成', 0, 0, 16, THEME.TEXT_WARM_WHITE);
-            this.setButtonState(claim, canClaim ? 'available' : 'disabled');
+        openDailyTasksModalView({
+            host: this.getModalHost(),
+            save: this.save,
+            getLocalDateString: () => this.getLocalDateString(),
+            getDailyTaskProgress: (index) => this.getDailyTaskProgress(index),
+            resetDailyTasksIfNeeded: () => this.resetDailyTasksIfNeeded(),
+            savePersistentData: () => this.savePersistentData(),
+            onClaimDailyTask: (index) => this.claimDailyTask(index)
         });
-
-        this.setLayerRecursively(overlay);
     }
 
     private claimDailyTask(index: number) {
@@ -3556,227 +3197,12 @@ export class GamePrototype extends Component {
     }
 
     private openCamp() {
-        if (!this.gameRoot || !this.gameRoot.isValid) return;
-        const overlay = this.createNode(this.gameRoot, 'CampModalOverlay');
-        overlay.addComponent(UITransform).setContentSize(720, 1280);
-        const shade = overlay.addComponent(Graphics);
-        shade.fillColor = new Color(8, 6, 5, 225);
-        shade.rect(-360, -640, 720, 1280);
-        shade.fill();
-        this.pushModal('camp', overlay);
-
-        // 安全区 y: -558 ~ +510，避让顶部 95px 胶囊区与底部 35px 手势区
-        const panel = this.createPanel(overlay, 'CampPanel', 0, -24, 684, 1068, true, true);
-        const campTitle = this.createLabel(panel, '营地 / 武器库', 0, 480, 30, THEME.HIGHLIGHT_GOLD);
-        campTitle.node.getComponent(UITransform)!.setContentSize(400, 44);
-        const close = this.createStyledButton(panel, 'CampClose', 280, 480, 84, 84, () => this.closeModal(), THEME.ENEMY_RED, 84, 'secondarySlate');
-        this.createLabel(close.node, '关闭', 0, 0, 16, THEME.TEXT_WARM_WHITE);
-        this.campGoldLabel = this.createLabel(panel, '', 0, 424, 20, THEME.GOLD_AMBER);
-        this.campGoldLabel.node.getComponent(UITransform)!.setContentSize(360, 34);
-
-        this.campBladeButton = this.createStyledButton(panel, 'BladePurchaseButton', 0, 362, 640, 84, () => this.purchaseOrEquipBlade(), THEME.GOLD_AMBER, 84, 'primaryGold');
-        this.campWeaponIconNode = this.createNode(this.campBladeButton.node, 'CampWeaponIcon', -266, 0);
-        this.drawWeaponStateIcon(this.campWeaponIconNode, this.save.bladeUnlocked ? this.weapon : 'blade');
-        this.campWeaponLabel = this.createLabel(this.campBladeButton.node, '', 22, 0, 19, THEME.TEXT_WARM_WHITE);
-        this.campWeaponLabel.node.getComponent(UITransform)!.setContentSize(510, 40);
-
-        this.campWeaponCompareBg = {};
-        this.campWeaponCompareStatus = {};
-        const weaponSpecs: {
-            type: WeaponType;
-            x: number;
-            title: string;
-            stats: string;
-            trait: string;
-        }[] = [
-            {
-                type: 'shotgun',
-                x: -164,
-                title: '散弹枪',
-                stats: '攻击 14×5/25拳  攻速 0.85s/0.24s',
-                trait: '射程 340 · 扇形击退+近身快拳'
-            },
-            {
-                type: 'blade',
-                x: 164,
-                title: '烈焰大刀',
-                stats: '攻击 32~58斩/28波  攻速 0.40s',
-                trait: '射程 145~340 · 群伤灼烧+专属火技'
-            }
-        ];
-        for (const spec of weaponSpecs) {
-            const card = this.createNode(panel, `WeaponCompare_${spec.type}`, spec.x, 268);
-            card.addComponent(UITransform).setContentSize(312, 84);
-            const bg = card.addComponent(Graphics);
-            this.campWeaponCompareBg[spec.type] = bg;
-
-            const titleLabel = this.createLabel(card, spec.title, -142, 24, 15, THEME.HIGHLIGHT_GOLD, 2);
-            titleLabel.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
-            titleLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
-            titleLabel.isBold = true;
-
-            const statusLabel = this.createLabel(card, '', 142, 24, 12, THEME.GOLD_AMBER, 2);
-            statusLabel.node.getComponent(UITransform)!.setAnchorPoint(1, 0.5);
-            statusLabel.horizontalAlign = Label.HorizontalAlign.RIGHT;
-            this.campWeaponCompareStatus[spec.type] = statusLabel;
-
-            const statsLabel = this.createLabel(card, spec.stats, 0, -1, 14, THEME.TEXT_WARM_WHITE, 1);
-            statsLabel.node.getComponent(UITransform)!.setContentSize(296, 24);
-            statsLabel.enableWrapText = false;
-            statsLabel.overflow = Label.Overflow.SHRINK;
-
-            const traitLabel = this.createLabel(card, spec.trait, 0, -24, 13, THEME.TEXT_WARM_GRAY, 1);
-            traitLabel.node.getComponent(UITransform)!.setContentSize(296, 22);
-            traitLabel.enableWrapText = false;
-            traitLabel.overflow = Label.Overflow.SHRINK;
-        }
-
-        this.createLabel(panel, '永久养成（跨关卡保存）', 0, 204, 18, THEME.HIGHLIGHT_GOLD);
-        this.campUpgradeLabels = {};
-        this.campUpgradeButtons = {};
-        const upgrades: { type: PermanentUpgrade; x: number; y: number; title: string }[] = [
-            { type: 'health', x: -164, y: 142, title: '英雄基础生命' },
-            { type: 'attack', x: 164, y: 142, title: '英雄基础攻击' },
-            { type: 'weapon', x: -164, y: 46, title: '当前武器等级' },
-            { type: 'skill', x: 164, y: 46, title: '技能威力' }
-        ];
-        for (const upgrade of upgrades) {
-            const btn = this.createStyledButton(panel, `Permanent_${upgrade.type}`, upgrade.x, upgrade.y, 312, 84, () => this.buyPermanentUpgrade(upgrade.type), THEME.ALLY_GREEN);
-            const label = this.createLabel(btn.node, '', 0, 0, 16, THEME.TEXT_WARM_WHITE);
-            this.campUpgradeLabels[upgrade.type] = label;
-            this.campUpgradeButtons[upgrade.type] = btn;
-        }
-
-        this.createLabel(panel, '技能装配：先选槽位，再点已解锁技能', 0, -18, 17, THEME.HIGHLIGHT_GOLD);
-        this.campSlotLabels = [];
-        this.campSlotButtons = [];
-        this.campSlotIconNodes = [];
-        for (let slot = 0; slot < 2; slot++) {
-            const btn = this.createStyledButton(panel, `EquipSlot${slot + 1}`, slot === 0 ? -164 : 164, -78, 312, 84, () => {
-                this.activeSkillSlot = slot as SkillSlot;
-                this.refreshCampUI();
-            }, THEME.SILVER_BLUE);
-            this.campSlotButtons.push(btn);
-            const icon = this.createNode(btn.node, `EquippedSkillIcon${slot + 1}`, -118, 0);
-            this.campSlotIconNodes.push(icon);
-            this.campSlotLabels.push(this.createLabel(btn.node, '', 24, 0, 15, THEME.TEXT_WARM_WHITE));
-        }
-
-        this.campSkillLabels = {};
-        this.campSkillButtons = {};
-        this.campSkillIconNodes = {};
-        const skillTypes: SkillType[] = ['shotgunBlast', 'arrowRain', 'iceRing', 'kingHorn', 'firewave', 'inferno'];
-        skillTypes.forEach((skill, index) => {
-            const x = index % 2 === 0 ? -164 : 164;
-            const y = -176 - Math.floor(index / 2) * 96;
-            const btn = this.createStyledButton(panel, `SkillChoice_${skill}`, x, y, 312, 84, () => this.equipSkill(skill), THEME.SILVER_BLUE);
-            const icon = this.createNode(btn.node, `CampSkillIcon_${skill}`, -118, 0);
-            this.campSkillIconNodes[skill] = icon;
-            this.campSkillLabels[skill] = this.createLabel(btn.node, '', 24, 0, 14, THEME.TEXT_WARM_WHITE);
-            this.campSkillButtons[skill] = btn;
-        });
-
-        this.createLabel(panel, '圆桌誓约 · 精炼兵刃与秘术，率军团守卫圣盔谷', 0, -454, 14, THEME.TEXT_WARM_GRAY);
-        this.setLayerRecursively(overlay);
-        this.refreshCampUI();
+        openCampModalView(this.getCampModalContext());
     }
 
     private refreshCampUI() {
         if (!this.modalNode || !this.modalNode.isValid) return;
-        if (this.campGoldLabel) this.campGoldLabel.string = `局外金币：${this.save.gold}`;
-        if (this.campWeaponLabel) {
-            this.campWeaponLabel.string = this.save.bladeUnlocked
-                ? (this.save.equippedWeapon === 'blade' ? '已解锁 · 装备中：烈焰大刀（点击切换）' : '已解锁 · 当前散弹枪（点击装备大刀）')
-                : '购买烈焰大刀　500 金币（解锁专属技能）';
-        }
-        if (this.campBladeButton) {
-            const bladeState: ButtonState = this.save.bladeUnlocked
-                ? (this.save.equippedWeapon === 'blade' ? 'selected' : 'normal')
-                : (this.save.gold >= 500 ? 'available' : 'disabled');
-            this.setButtonState(this.campBladeButton, bladeState);
-        }
-        if (this.campWeaponIconNode) {
-            this.drawWeaponStateIcon(this.campWeaponIconNode, this.save.bladeUnlocked ? this.weapon : 'blade');
-        }
-        for (const wType of ['shotgun', 'blade'] as WeaponType[]) {
-            const bg = this.campWeaponCompareBg[wType];
-            const statusLabel = this.campWeaponCompareStatus[wType];
-            const equipped = this.save.equippedWeapon === wType && (wType === 'shotgun' || this.save.bladeUnlocked);
-            const unlocked = wType === 'shotgun' || this.save.bladeUnlocked;
-            if (bg) {
-                bg.clear();
-                bg.fillColor = equipped ? new Color(46, 36, 26, 240) : new Color(38, 32, 29, 232);
-                bg.roundRect(-156, -42, 312, 84, 10);
-                bg.fill();
-                bg.strokeColor = equipped ? THEME.HIGHLIGHT_GOLD : (unlocked ? THEME.BORDER_GOLD : new Color(110, 96, 84, 180));
-                bg.lineWidth = equipped ? 3 : 2;
-                bg.roundRect(-156, -42, 312, 84, 10);
-                bg.stroke();
-            }
-            if (statusLabel) {
-                if (equipped) {
-                    statusLabel.string = '装备中';
-                    statusLabel.color = THEME.ALLY_GREEN;
-                } else if (unlocked) {
-                    statusLabel.string = '已解锁';
-                    statusLabel.color = THEME.GOLD_AMBER;
-                } else {
-                    statusLabel.string = '500金解锁';
-                    statusLabel.color = THEME.TEXT_WARM_GRAY;
-                }
-            }
-        }
-        const upgradeTitles: Record<PermanentUpgrade, string> = {
-            health: `基础生命 Lv.${this.save.healthLevel}`,
-            attack: `基础攻击 Lv.${this.save.attackLevel}`,
-            weapon: `武器等级 Lv.${this.save.weaponLevel}`,
-            skill: `技能威力 Lv.${this.save.skillPowerLevel}`
-        };
-        for (const type of ['health', 'attack', 'weapon', 'skill'] as PermanentUpgrade[]) {
-            const label = this.campUpgradeLabels[type];
-            const btn = this.campUpgradeButtons[type];
-            if (!label) continue;
-            const level = this.getUpgradeLevel(type);
-            const max = this.getUpgradeMaxLevel(type);
-            const cost = this.getUpgradeCost(type);
-            label.string = level >= max
-                ? `${upgradeTitles[type]}\n已满级`
-                : `${upgradeTitles[type]}\n升级 ${cost} 金`;
-            if (btn) {
-                this.setButtonState(btn, level >= max ? 'selected' : (this.save.gold >= cost ? 'available' : 'disabled'));
-            }
-        }
-        for (let slot = 0; slot < 2; slot++) {
-            const equipped = this.save.skillLoadout[slot];
-            const name = equipped ? this.SKILL_NAMES[equipped] : '空槽';
-            const prefix = this.activeSkillSlot === slot ? '▶ ' : '';
-            if (this.campSlotLabels[slot]) this.campSlotLabels[slot].string = `${prefix}槽位 ${slot + 1}\n${name}`;
-            if (this.campSlotButtons[slot]) {
-                this.setButtonState(this.campSlotButtons[slot], this.activeSkillSlot === slot ? 'selected' : 'normal');
-            }
-            const iconNode = this.campSlotIconNodes[slot];
-            if (iconNode) {
-                if (equipped) this.drawSkillIcon(iconNode, equipped, 36);
-                else this.drawEmptySkillIcon(iconNode, 36);
-            }
-        }
-        for (const skill of Object.keys(this.campSkillLabels) as SkillType[]) {
-            const label = this.campSkillLabels[skill];
-            const btn = this.campSkillButtons[skill];
-            if (!label) continue;
-            const iconNode = this.campSkillIconNodes[skill];
-            if (iconNode) this.drawSkillIcon(iconNode, skill, 36);
-            const unlocked = this.isSkillUnlocked(skill);
-            const equippedHere = this.save.skillLoadout[0] === skill || this.save.skillLoadout[1] === skill;
-            if (unlocked) {
-                label.string = `${this.SKILL_NAMES[skill]}\n冷却 ${this.SKILL_COOLDOWNS[skill]}s`;
-            } else {
-                label.string = `${this.SKILL_NAMES[skill]}\n${this.skillUnlockDescription(skill)}`;
-            }
-            if (btn) {
-                this.setButtonState(btn, !unlocked ? 'disabled' : (equippedHere ? 'selected' : 'normal'));
-            }
-        }
+        refreshCampModalUI(this.getCampModalContext());
     }
 
     private purchaseOrEquipBlade() {
@@ -3867,78 +3293,17 @@ export class GamePrototype extends Component {
     }
 
     private openStageSelect() {
-        if (!this.gameRoot || !this.gameRoot.isValid) return;
-        const overlay = this.createNode(this.gameRoot, 'StageSelectOverlay');
-        overlay.addComponent(UITransform).setContentSize(720, 1280);
-        const shade = overlay.addComponent(Graphics);
-        shade.fillColor = new Color(8, 6, 5, 225);
-        shade.rect(-360, -640, 720, 1280);
-        shade.fill();
-        this.pushModal('stageSelect', overlay);
-
-        const panel = this.createPanel(overlay, 'StageSelectPanel', 0, -24, 684, 1020, true, true);
-        const title = this.createLabel(panel, '', 0, 434, 28, THEME.HIGHLIGHT_GOLD);
-        const close = this.createStyledButton(panel, 'StageSelectClose', 280, 434, 84, 84, () => this.closeModal(), THEME.ENEMY_RED);
-        this.createLabel(close.node, '关闭', 0, 0, 16, THEME.TEXT_WARM_WHITE);
-
-        for (let index = 0; index < 10; index++) {
-            const stage = this.stagePage * 10 + index + 1;
-            const column = index % 2;
-            const row = Math.floor(index / 2);
-            const x = column === 0 ? -164 : 164;
-            const y = 330 - row * 98;
-            const unlocked = stage <= Math.min(30, this.save.maxCompletedStage + 1);
-            const isCurrent = stage === this.currentStage && !this.endlessMode;
-            const btn = this.createStyledButton(
-                panel,
-                `Stage_${stage}`,
-                x,
-                y,
-                312,
-                84,
-                () => {
-                    if (!unlocked) return;
-                    this.startCampaign(stage);
-                },
-                THEME.ALLY_GREEN
-            );
-            const name = this.createLabel(btn.node, '', 0, 0, 15, THEME.TEXT_WARM_WHITE);
-            name.string = unlocked
-                ? `${stage}. ${this.STAGE_NAMES[stage - 1]}`
-                : `锁定 ${stage}. ${this.STAGE_NAMES[stage - 1]}\n通关第 ${stage - 1} 关解锁`;
-            this.setButtonState(btn, !unlocked ? 'disabled' : (isCurrent ? 'selected' : 'normal'));
-        }
-
-        const previous = this.createStyledButton(panel, 'PreviousPage', -200, -170, 150, 84, () => {
-            this.stagePage = Math.max(0, this.stagePage - 1);
-            this.openStageSelect();
-        }, THEME.SILVER_BLUE);
-        this.createLabel(previous.node, '上一页', 0, 0, 16, THEME.TEXT_WARM_WHITE);
-        this.setButtonState(previous, this.stagePage > 0 ? 'normal' : 'disabled');
-
-        const pageLabel = this.createLabel(panel, '', 0, -170, 16, THEME.TEXT_WARM_WHITE);
-        const next = this.createStyledButton(panel, 'NextPage', 200, -170, 150, 84, () => {
-            this.stagePage = Math.min(2, this.stagePage + 1);
-            this.openStageSelect();
-        }, THEME.SILVER_BLUE);
-        this.createLabel(next.node, '下一页', 0, 0, 16, THEME.TEXT_WARM_WHITE);
-        this.setButtonState(next, this.stagePage < 2 ? 'normal' : 'disabled');
-
-        const endlessUnlocked = this.save.maxCompletedStage >= 30;
-        const endless = this.createStyledButton(panel, 'EndlessEntry', 0, -278, 420, 84, () => this.startEndless(), THEME.GOLD_AMBER);
-        this.createLabel(
-            endless.node,
-            endlessUnlocked ? `进入极限模式 · 最高 ${this.save.highestEndlessWave} 波` : '通关第 30 关解锁极限模式',
-            0,
-            0,
-            18,
-            THEME.TEXT_WARM_WHITE
-        );
-        this.setButtonState(endless, endlessUnlocked ? 'available' : 'disabled');
-
-        title.string = `战役选关  ${this.stagePage + 1}/3`;
-        pageLabel.string = `最高通关：${this.save.maxCompletedStage}/30`;
-        this.setLayerRecursively(overlay);
+        openStageSelectModalView({
+            host: this.getModalHost(),
+            save: this.save,
+            stagePage: this.stagePage,
+            setStagePage: (page) => { this.stagePage = page; },
+            currentStage: this.currentStage,
+            endlessMode: this.endlessMode,
+            stageNames: this.STAGE_NAMES,
+            onStartCampaign: (stage) => this.startCampaign(stage),
+            onStartEndless: () => this.startEndless()
+        });
     }
 
     private pushModal(type: ModalType, node: Node) {
@@ -3967,18 +3332,7 @@ export class GamePrototype extends Component {
             this.sidebarRewardActionLabel = null;
             this.sidebarRewardStatusLabel = null;
         } else if (modal.type === 'camp') {
-            this.campGoldLabel = null;
-            this.campWeaponLabel = null;
-            this.campWeaponIconNode = null;
-            this.campBladeButton = null;
-            this.campSlotLabels = [];
-            this.campSlotButtons = [];
-            this.campSlotIconNodes = [];
-            this.campUpgradeLabels = {};
-            this.campUpgradeButtons = {};
-            this.campSkillLabels = {};
-            this.campSkillButtons = {};
-            this.campSkillIconNodes = {};
+            this.campHandles = createEmptyCampUIHandles();
         }
         this.modalNode = this.modalStack[this.modalStack.length - 1]?.node ?? null;
         this.updateModalInputState();

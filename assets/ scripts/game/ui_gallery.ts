@@ -1,0 +1,343 @@
+import { Color, Graphics, Label, Node, Sprite, SpriteFrame, UIOpacity, UITransform } from 'cc';
+import {
+    ENEMY_CONFIG,
+    ENEMY_GALLERY_HINTS,
+    ENEMY_GALLERY_NAMES,
+    ENEMY_TYPES,
+    SKILL_GALLERY_EFFECTS,
+    THEME
+} from './config';
+import type { EnemyType, SaveData, SkillType, SoldierType, UIButtonHandle } from './types';
+import { createModalOverlay, type ModalHost } from './ui_modals';
+
+export interface GalleryModalContext {
+    host: ModalHost;
+    save: SaveData;
+    btnSecondarySlateSprite: SpriteFrame | null;
+    soldierConfig: Record<SoldierType, { name: string; cost: number; hp: number; damage: number }>;
+    soldierUnlockStage: Record<SoldierType, number>;
+    skillNames: Record<SkillType, string>;
+    skillCooldowns: Record<SkillType, number>;
+    enemyFrames: Record<EnemyType, SpriteFrame | null>;
+    fallbackOrcSprite: SpriteFrame | null;
+    fallbackTrollSprite: SpriteFrame | null;
+    isSoldierUnlocked: (type: SoldierType) => boolean;
+    isSkillUnlocked: (skill: SkillType) => boolean;
+    skillUnlockDescription: (skill: SkillType) => string;
+    getSoldierFrame: (type: SoldierType) => SpriteFrame | null;
+    getCleanUnitFrame: (frame: SpriteFrame) => SpriteFrame;
+    drawSoldierIcon: (node: Node, type: SoldierType) => void;
+    drawSkillIcon: (node: Node, skill: SkillType, size?: number) => void;
+}
+
+export function openGalleryModalView(ctx: GalleryModalContext) {
+    const { host, save } = ctx;
+    const overlay = createModalOverlay(host, 'GalleryOverlay', 'gallery', 230);
+    if (!overlay) return;
+
+    const panel = host.createPanel(overlay, 'GalleryPanel', 0, 0, 640, 1040, true, true);
+    host.createLabel(panel, '军团图鉴', 0, 466, 28, THEME.HIGHLIGHT_GOLD);
+    const close = host.createStyledButton(panel, 'GalleryClose', 270, 466, 84, 84, () => host.closeModal(), THEME.ENEMY_RED);
+    host.createLabel(close.node, '关闭', 0, 0, 15, THEME.TEXT_WARM_WHITE);
+
+    const categoryNames = ['我方兵种', '英雄技能', '敌军图鉴'];
+    const tabButtons: UIButtonHandle[] = [];
+    const tabLabels: Label[] = [];
+    const tabBorders: Node[] = [];
+    let selectedCategory = 0;
+    let enemyPage = 0;
+    let refreshGallery = () => {};
+    categoryNames.forEach((name, index) => {
+        const tab = host.createStyledButton(
+            panel,
+            `GalleryTab_${index}`,
+            (index - 1) * 200,
+            374,
+            184,
+            68,
+            () => {
+                selectedCategory = index;
+                enemyPage = 0;
+                refreshGallery();
+            },
+            THEME.BORDER_GOLD,
+            84,
+            'secondarySlate',
+            ctx.btnSecondarySlateSprite
+        );
+        tabButtons.push(tab);
+        const label = host.createLabel(tab.node, name, 0, 0, 17, THEME.TEXT_WARM_WHITE);
+        tabLabels.push(label);
+        const border = host.createNode(tab.node, 'SelectedGoldBorder');
+        border.addComponent(UITransform).setContentSize(184, 68);
+        const borderGraphics = border.addComponent(Graphics);
+        borderGraphics.strokeColor = THEME.HIGHLIGHT_GOLD;
+        borderGraphics.lineWidth = 3;
+        borderGraphics.roundRect(-91, -33, 182, 66, 10);
+        borderGraphics.stroke();
+        border.active = false;
+        tabBorders.push(border);
+    });
+
+    const galleryContent = host.createNode(panel, 'GalleryContent');
+    const soldierCards = host.createNode(galleryContent, 'SoldierCards');
+    const skillCards = host.createNode(galleryContent, 'SkillCards');
+    const enemyCards = host.createNode(galleryContent, 'EnemyCards');
+    const enemyPageRoots: Node[] = [];
+    const galleryCardWidth = 286;
+    const galleryCardHeight = 236;
+    const cardPosition = (index: number) => ({
+        x: index % 2 === 0 ? -148 : 148,
+        y: 190 - Math.floor(index / 2) * 244
+    });
+
+    const createStatusTag = (card: Node, unlocked: boolean) => {
+        const tag = host.createNode(card, 'UnlockStatus', 0, 66);
+        tag.addComponent(UITransform).setContentSize(100, 26);
+        const graphics = tag.addComponent(Graphics);
+        graphics.fillColor = unlocked ? new Color(31, 75, 48, 240) : new Color(55, 49, 45, 240);
+        graphics.roundRect(-50, -13, 100, 26, 8);
+        graphics.fill();
+        graphics.strokeColor = unlocked ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_GRAY;
+        graphics.lineWidth = 1.5;
+        graphics.roundRect(-50, -13, 100, 26, 8);
+        graphics.stroke();
+        const label = host.createLabel(
+            tag,
+            unlocked ? '已解锁' : '未解锁',
+            0,
+            0,
+            13,
+            unlocked ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_GRAY
+        );
+        label.node.getComponent(UITransform)!.setContentSize(92, 22);
+    };
+
+    const drawLockMark = (parent: Node) => {
+        const lock = host.createNode(parent, 'GalleryLockMark', 0, 10);
+        lock.addComponent(UITransform).setContentSize(36, 36);
+        const graphics = lock.addComponent(Graphics);
+        graphics.strokeColor = THEME.TEXT_WARM_GRAY;
+        graphics.lineWidth = 3;
+        graphics.circle(0, 5, 7);
+        graphics.stroke();
+        graphics.fillColor = new Color(116, 106, 98, 255);
+        graphics.roundRect(-11, -11, 22, 17, 3);
+        graphics.fill();
+        graphics.fillColor = THEME.PANEL_BG;
+        graphics.circle(0, -3, 2);
+        graphics.fill();
+        graphics.rect(-1, -8, 2, 5);
+        graphics.fill();
+    };
+
+    const createGalleryCard = (
+        parent: Node,
+        name: string,
+        title: string,
+        detail: string,
+        unlocked: boolean,
+        position: { x: number; y: number },
+        drawPortrait: (portrait: Node) => void
+    ) => {
+        const card = host.createPanel(
+            parent,
+            name,
+            position.x,
+            position.y,
+            galleryCardWidth,
+            galleryCardHeight,
+            false,
+            unlocked
+        );
+        if (!unlocked) {
+            const tint = host.createNode(card, 'LockedCardTint');
+            tint.addComponent(UITransform).setContentSize(galleryCardWidth - 4, galleryCardHeight - 4);
+            const tintGraphics = tint.addComponent(Graphics);
+            tintGraphics.fillColor = new Color(7, 6, 6, 108);
+            tintGraphics.roundRect(
+                -galleryCardWidth / 2 + 2,
+                -galleryCardHeight / 2 + 2,
+                galleryCardWidth - 4,
+                galleryCardHeight - 4,
+                9
+            );
+            tintGraphics.fill();
+        }
+
+        const portrait = host.createNode(card, 'GalleryPortrait', 0, 8);
+        portrait.addComponent(UITransform).setContentSize(92, 92);
+        drawPortrait(portrait);
+        if (!unlocked) {
+            const opacity = portrait.addComponent(UIOpacity);
+            opacity.opacity = 150;
+            drawLockMark(portrait);
+        }
+
+        const titleLabel = host.createLabel(
+            card,
+            title,
+            0,
+            101,
+            17,
+            unlocked ? THEME.TEXT_WARM_WHITE : THEME.TEXT_WARM_GRAY,
+            2
+        );
+        titleLabel.node.getComponent(UITransform)!.setContentSize(264, 28);
+        createStatusTag(card, unlocked);
+
+        const detailLabel = host.createLabel(
+            card,
+            detail,
+            0,
+            -82,
+            unlocked ? 13 : 12,
+            unlocked ? THEME.TEXT_WARM_WHITE : THEME.TEXT_WARM_GRAY,
+            2
+        );
+        detailLabel.node.getComponent(UITransform)!.setContentSize(264, 48);
+        return card;
+    };
+
+    (Object.keys(ctx.soldierConfig) as SoldierType[]).forEach((type, index) => {
+        const config = ctx.soldierConfig[type];
+        const unlocked = ctx.isSoldierUnlocked(type);
+        const detail = unlocked
+            ? `生命 ${config.hp} · 攻击 ${config.damage}\n费用 ${config.cost} 银`
+            : `通关第 ${ctx.soldierUnlockStage[type]} 关解锁`;
+        createGalleryCard(
+            soldierCards,
+            `GallerySoldier_${type}`,
+            config.name,
+            detail,
+            unlocked,
+            cardPosition(index),
+            (portrait) => {
+                const frame = ctx.getSoldierFrame(type);
+                if (frame) {
+                    const sprite = portrait.addComponent(Sprite);
+                    sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+                    sprite.spriteFrame = ctx.getCleanUnitFrame(frame);
+                    sprite.color = unlocked ? Color.WHITE : new Color(32, 28, 26, 210);
+                } else {
+                    ctx.drawSoldierIcon(portrait, type);
+                    portrait.setScale(1.8, 1.8, 1);
+                }
+            }
+        );
+    });
+
+    (Object.keys(ctx.skillNames) as SkillType[]).forEach((skill, index) => {
+        const unlocked = ctx.isSkillUnlocked(skill);
+        const detail = unlocked
+            ? `冷却 ${ctx.skillCooldowns[skill]}s\n${SKILL_GALLERY_EFFECTS[skill]}`
+            : ctx.skillUnlockDescription(skill);
+        createGalleryCard(
+            skillCards,
+            `GallerySkill_${skill}`,
+            ctx.skillNames[skill],
+            detail,
+            unlocked,
+            cardPosition(index),
+            (portrait) => {
+                ctx.drawSkillIcon(portrait, skill, 84);
+                if (!unlocked) {
+                    const iconOpacity = portrait.addComponent(UIOpacity);
+                    iconOpacity.opacity = 150;
+                }
+            }
+        );
+    });
+
+    const enemyPageSize = 6;
+    const enemyPageCount = Math.ceil(ENEMY_TYPES.length / enemyPageSize);
+    for (let page = 0; page < enemyPageCount; page++) {
+        const pageRoot = host.createNode(enemyCards, `EnemyPage_${page + 1}`);
+        enemyPageRoots.push(pageRoot);
+        ENEMY_TYPES.slice(page * enemyPageSize, (page + 1) * enemyPageSize).forEach((type, index) => {
+            const config = ENEMY_CONFIG[type];
+            const unlocked = save.maxCompletedStage + 1 >= config.unlockStage;
+            const detail = unlocked
+                ? ENEMY_GALLERY_HINTS[type]
+                : `推进至第 ${config.unlockStage} 关遭遇后解锁`;
+            createGalleryCard(
+                pageRoot,
+                `GalleryEnemy_${type}`,
+                ENEMY_GALLERY_NAMES[type],
+                detail,
+                unlocked,
+                cardPosition(index),
+                (portrait) => {
+                    const frame = ctx.enemyFrames[type] || ctx.fallbackOrcSprite || ctx.fallbackTrollSprite;
+                    if (!frame) return;
+                    const sprite = portrait.addComponent(Sprite);
+                    sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+                    sprite.spriteFrame = ctx.getCleanUnitFrame(frame);
+                    sprite.color = unlocked ? Color.WHITE : new Color(32, 28, 26, 210);
+                }
+            );
+        });
+        pageRoot.active = page === 0;
+    }
+
+    const previousPage = host.createStyledButton(
+        panel,
+        'GalleryPreviousPage',
+        -134,
+        -466,
+        96,
+        84,
+        () => {
+            enemyPage = Math.max(0, enemyPage - 1);
+            refreshGallery();
+        },
+        THEME.BORDER_GOLD,
+        84,
+        'secondarySlate',
+        ctx.btnSecondarySlateSprite
+    );
+    host.createLabel(previousPage.node, '‹', 0, 0, 32, THEME.HIGHLIGHT_GOLD);
+    const pageLabel = host.createLabel(panel, '', 0, -466, 17, THEME.TEXT_WARM_WHITE);
+    pageLabel.node.getComponent(UITransform)!.setContentSize(140, 32);
+    const nextPage = host.createStyledButton(
+        panel,
+        'GalleryNextPage',
+        134,
+        -466,
+        96,
+        84,
+        () => {
+            enemyPage = Math.min(enemyPageCount - 1, enemyPage + 1);
+            refreshGallery();
+        },
+        THEME.BORDER_GOLD,
+        84,
+        'secondarySlate',
+        ctx.btnSecondarySlateSprite
+    );
+    host.createLabel(nextPage.node, '›', 0, 0, 32, THEME.HIGHLIGHT_GOLD);
+
+    refreshGallery = () => {
+        soldierCards.active = selectedCategory === 0;
+        skillCards.active = selectedCategory === 1;
+        enemyCards.active = selectedCategory === 2;
+        tabButtons.forEach((tab, index) => {
+            const selected = index === selectedCategory;
+            host.setButtonState(tab, selected ? 'selected' : 'normal');
+            tabLabels[index].color = selected ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_WHITE;
+            tabBorders[index].active = selected;
+        });
+        enemyPageRoots.forEach((pageRoot, index) => {
+            pageRoot.active = selectedCategory === 2 && index === enemyPage;
+        });
+        const showEnemyPages = selectedCategory === 2;
+        previousPage.node.active = showEnemyPages;
+        nextPage.node.active = showEnemyPages;
+        pageLabel.node.active = showEnemyPages;
+        pageLabel.string = `第 ${enemyPage + 1} / ${enemyPageCount} 页`;
+        host.setButtonState(previousPage, enemyPage > 0 ? 'normal' : 'disabled');
+        host.setButtonState(nextPage, enemyPage < enemyPageCount - 1 ? 'normal' : 'disabled');
+    };
+    refreshGallery();
+    host.setLayerRecursively(overlay);
+}

@@ -1,0 +1,289 @@
+import { Color, Graphics, Label, Node, UITransform } from 'cc';
+import { THEME } from './config';
+import type {
+    ButtonState,
+    PermanentUpgrade,
+    SaveData,
+    SkillSlot,
+    SkillType,
+    UIButtonHandle,
+    WeaponType
+} from './types';
+import { createModalOverlay, type ModalHost } from './ui_modals';
+
+export interface CampUIHandles {
+    goldLabel: Label | null;
+    weaponLabel: Label | null;
+    weaponIconNode: Node | null;
+    bladeButton: UIButtonHandle | null;
+    weaponCompareBg: Partial<Record<WeaponType, Graphics>>;
+    weaponCompareStatus: Partial<Record<WeaponType, Label>>;
+    upgradeLabels: Partial<Record<PermanentUpgrade, Label>>;
+    upgradeButtons: Partial<Record<PermanentUpgrade, UIButtonHandle>>;
+    slotLabels: Label[];
+    slotButtons: UIButtonHandle[];
+    slotIconNodes: Node[];
+    skillLabels: Partial<Record<SkillType, Label>>;
+    skillButtons: Partial<Record<SkillType, UIButtonHandle>>;
+    skillIconNodes: Partial<Record<SkillType, Node>>;
+}
+
+export interface CampModalContext {
+    host: ModalHost;
+    save: SaveData;
+    currentWeapon: WeaponType;
+    activeSkillSlot: SkillSlot;
+    setActiveSkillSlot: (slot: SkillSlot) => void;
+    skillNames: Record<SkillType, string>;
+    skillCooldowns: Record<SkillType, number>;
+    handles: CampUIHandles;
+    drawWeaponStateIcon: (node: Node, weapon: WeaponType) => void;
+    drawSkillIcon: (node: Node, skill: SkillType, size?: number) => void;
+    drawEmptySkillIcon: (node: Node, size?: number) => void;
+    getUpgradeLevel: (type: PermanentUpgrade) => number;
+    getUpgradeMaxLevel: (type: PermanentUpgrade) => number;
+    getUpgradeCost: (type: PermanentUpgrade) => number;
+    isSkillUnlocked: (skill: SkillType) => boolean;
+    skillUnlockDescription: (skill: SkillType) => string;
+    onPurchaseOrEquipBlade: () => void;
+    onBuyPermanentUpgrade: (type: PermanentUpgrade) => void;
+    onEquipSkill: (skill: SkillType) => void;
+}
+
+export function createEmptyCampUIHandles(): CampUIHandles {
+    return {
+        goldLabel: null,
+        weaponLabel: null,
+        weaponIconNode: null,
+        bladeButton: null,
+        weaponCompareBg: {},
+        weaponCompareStatus: {},
+        upgradeLabels: {},
+        upgradeButtons: {},
+        slotLabels: [],
+        slotButtons: [],
+        slotIconNodes: [],
+        skillLabels: {},
+        skillButtons: {},
+        skillIconNodes: {}
+    };
+}
+
+export function openCampModalView(ctx: CampModalContext) {
+    const { host, save, handles } = ctx;
+    const overlay = createModalOverlay(host, 'CampModalOverlay', 'camp', 225);
+    if (!overlay) return;
+
+    // 安全区 y: -558 ~ +510，避让顶部 95px 胶囊区与底部 35px 手势区
+    const panel = host.createPanel(overlay, 'CampPanel', 0, -24, 684, 1068, true, true);
+    const campTitle = host.createLabel(panel, '营地 / 武器库', 0, 480, 30, THEME.HIGHLIGHT_GOLD);
+    campTitle.node.getComponent(UITransform)!.setContentSize(400, 44);
+    const close = host.createStyledButton(panel, 'CampClose', 280, 480, 84, 84, () => host.closeModal(), THEME.ENEMY_RED, 84, 'secondarySlate');
+    host.createLabel(close.node, '关闭', 0, 0, 16, THEME.TEXT_WARM_WHITE);
+    handles.goldLabel = host.createLabel(panel, '', 0, 424, 20, THEME.GOLD_AMBER);
+    handles.goldLabel.node.getComponent(UITransform)!.setContentSize(360, 34);
+
+    handles.bladeButton = host.createStyledButton(panel, 'BladePurchaseButton', 0, 362, 640, 84, () => ctx.onPurchaseOrEquipBlade(), THEME.GOLD_AMBER, 84, 'primaryGold');
+    handles.weaponIconNode = host.createNode(handles.bladeButton.node, 'CampWeaponIcon', -266, 0);
+    ctx.drawWeaponStateIcon(handles.weaponIconNode, save.bladeUnlocked ? ctx.currentWeapon : 'blade');
+    handles.weaponLabel = host.createLabel(handles.bladeButton.node, '', 22, 0, 19, THEME.TEXT_WARM_WHITE);
+    handles.weaponLabel.node.getComponent(UITransform)!.setContentSize(510, 40);
+
+    handles.weaponCompareBg = {};
+    handles.weaponCompareStatus = {};
+    const weaponSpecs: {
+        type: WeaponType;
+        x: number;
+        title: string;
+        stats: string;
+        trait: string;
+    }[] = [
+        {
+            type: 'shotgun',
+            x: -164,
+            title: '散弹枪',
+            stats: '攻击 14×5/25拳  攻速 0.85s/0.24s',
+            trait: '射程 340 · 扇形击退+近身快拳'
+        },
+        {
+            type: 'blade',
+            x: 164,
+            title: '烈焰大刀',
+            stats: '攻击 32~58斩/28波  攻速 0.40s',
+            trait: '射程 145~340 · 群伤灼烧+专属火技'
+        }
+    ];
+    for (const spec of weaponSpecs) {
+        const card = host.createNode(panel, `WeaponCompare_${spec.type}`, spec.x, 268);
+        card.addComponent(UITransform).setContentSize(312, 84);
+        const bg = card.addComponent(Graphics);
+        handles.weaponCompareBg[spec.type] = bg;
+
+        const titleLabel = host.createLabel(card, spec.title, -142, 24, 15, THEME.HIGHLIGHT_GOLD, 2);
+        titleLabel.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+        titleLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
+        titleLabel.isBold = true;
+
+        const statusLabel = host.createLabel(card, '', 142, 24, 12, THEME.GOLD_AMBER, 2);
+        statusLabel.node.getComponent(UITransform)!.setAnchorPoint(1, 0.5);
+        statusLabel.horizontalAlign = Label.HorizontalAlign.RIGHT;
+        handles.weaponCompareStatus[spec.type] = statusLabel;
+
+        const statsLabel = host.createLabel(card, spec.stats, 0, -1, 14, THEME.TEXT_WARM_WHITE, 1);
+        statsLabel.node.getComponent(UITransform)!.setContentSize(296, 24);
+        statsLabel.enableWrapText = false;
+        statsLabel.overflow = Label.Overflow.SHRINK;
+
+        const traitLabel = host.createLabel(card, spec.trait, 0, -24, 13, THEME.TEXT_WARM_GRAY, 1);
+        traitLabel.node.getComponent(UITransform)!.setContentSize(296, 22);
+        traitLabel.enableWrapText = false;
+        traitLabel.overflow = Label.Overflow.SHRINK;
+    }
+
+    host.createLabel(panel, '永久养成（跨关卡保存）', 0, 204, 18, THEME.HIGHLIGHT_GOLD);
+    handles.upgradeLabels = {};
+    handles.upgradeButtons = {};
+    const upgrades: { type: PermanentUpgrade; x: number; y: number; title: string }[] = [
+        { type: 'health', x: -164, y: 142, title: '英雄基础生命' },
+        { type: 'attack', x: 164, y: 142, title: '英雄基础攻击' },
+        { type: 'weapon', x: -164, y: 46, title: '当前武器等级' },
+        { type: 'skill', x: 164, y: 46, title: '技能威力' }
+    ];
+    for (const upgrade of upgrades) {
+        const btn = host.createStyledButton(panel, `Permanent_${upgrade.type}`, upgrade.x, upgrade.y, 312, 84, () => ctx.onBuyPermanentUpgrade(upgrade.type), THEME.ALLY_GREEN);
+        const label = host.createLabel(btn.node, '', 0, 0, 16, THEME.TEXT_WARM_WHITE);
+        handles.upgradeLabels[upgrade.type] = label;
+        handles.upgradeButtons[upgrade.type] = btn;
+    }
+
+    host.createLabel(panel, '技能装配：先选槽位，再点已解锁技能', 0, -18, 17, THEME.HIGHLIGHT_GOLD);
+    handles.slotLabels = [];
+    handles.slotButtons = [];
+    handles.slotIconNodes = [];
+    for (let slot = 0; slot < 2; slot++) {
+        const btn = host.createStyledButton(panel, `EquipSlot${slot + 1}`, slot === 0 ? -164 : 164, -78, 312, 84, () => {
+            ctx.setActiveSkillSlot(slot as SkillSlot);
+            refreshCampModalUI({ ...ctx, activeSkillSlot: slot as SkillSlot });
+        }, THEME.SILVER_BLUE);
+        handles.slotButtons.push(btn);
+        const icon = host.createNode(btn.node, `EquippedSkillIcon${slot + 1}`, -118, 0);
+        handles.slotIconNodes.push(icon);
+        handles.slotLabels.push(host.createLabel(btn.node, '', 24, 0, 15, THEME.TEXT_WARM_WHITE));
+    }
+
+    handles.skillLabels = {};
+    handles.skillButtons = {};
+    handles.skillIconNodes = {};
+    const skillTypes: SkillType[] = ['shotgunBlast', 'arrowRain', 'iceRing', 'kingHorn', 'firewave', 'inferno'];
+    skillTypes.forEach((skill, index) => {
+        const x = index % 2 === 0 ? -164 : 164;
+        const y = -176 - Math.floor(index / 2) * 96;
+        const btn = host.createStyledButton(panel, `SkillChoice_${skill}`, x, y, 312, 84, () => ctx.onEquipSkill(skill), THEME.SILVER_BLUE);
+        const icon = host.createNode(btn.node, `CampSkillIcon_${skill}`, -118, 0);
+        handles.skillIconNodes[skill] = icon;
+        handles.skillLabels[skill] = host.createLabel(btn.node, '', 24, 0, 14, THEME.TEXT_WARM_WHITE);
+        handles.skillButtons[skill] = btn;
+    });
+
+    host.createLabel(panel, '圆桌誓约 · 精炼兵刃与秘术，率军团守卫圣盔谷', 0, -454, 14, THEME.TEXT_WARM_GRAY);
+    host.setLayerRecursively(overlay);
+    refreshCampModalUI(ctx);
+}
+
+export function refreshCampModalUI(ctx: CampModalContext) {
+    const { host, save, handles } = ctx;
+    if (handles.goldLabel) handles.goldLabel.string = `局外金币：${save.gold}`;
+    if (handles.weaponLabel) {
+        handles.weaponLabel.string = save.bladeUnlocked
+            ? (save.equippedWeapon === 'blade' ? '已解锁 · 装备中：烈焰大刀（点击切换）' : '已解锁 · 当前散弹枪（点击装备大刀）')
+            : '购买烈焰大刀　500 金币（解锁专属技能）';
+    }
+    if (handles.bladeButton) {
+        const bladeState: ButtonState = save.bladeUnlocked
+            ? (save.equippedWeapon === 'blade' ? 'selected' : 'normal')
+            : (save.gold >= 500 ? 'available' : 'disabled');
+        host.setButtonState(handles.bladeButton, bladeState);
+    }
+    if (handles.weaponIconNode) {
+        ctx.drawWeaponStateIcon(handles.weaponIconNode, save.bladeUnlocked ? ctx.currentWeapon : 'blade');
+    }
+    for (const wType of ['shotgun', 'blade'] as WeaponType[]) {
+        const bg = handles.weaponCompareBg[wType];
+        const statusLabel = handles.weaponCompareStatus[wType];
+        const equipped = save.equippedWeapon === wType && (wType === 'shotgun' || save.bladeUnlocked);
+        const unlocked = wType === 'shotgun' || save.bladeUnlocked;
+        if (bg) {
+            bg.clear();
+            bg.fillColor = equipped ? new Color(46, 36, 26, 240) : new Color(38, 32, 29, 232);
+            bg.roundRect(-156, -42, 312, 84, 10);
+            bg.fill();
+            bg.strokeColor = equipped ? THEME.HIGHLIGHT_GOLD : (unlocked ? THEME.BORDER_GOLD : new Color(110, 96, 84, 180));
+            bg.lineWidth = equipped ? 3 : 2;
+            bg.roundRect(-156, -42, 312, 84, 10);
+            bg.stroke();
+        }
+        if (statusLabel) {
+            if (equipped) {
+                statusLabel.string = '装备中';
+                statusLabel.color = THEME.ALLY_GREEN;
+            } else if (unlocked) {
+                statusLabel.string = '已解锁';
+                statusLabel.color = THEME.GOLD_AMBER;
+            } else {
+                statusLabel.string = '500金解锁';
+                statusLabel.color = THEME.TEXT_WARM_GRAY;
+            }
+        }
+    }
+    const upgradeTitles: Record<PermanentUpgrade, string> = {
+        health: `基础生命 Lv.${save.healthLevel}`,
+        attack: `基础攻击 Lv.${save.attackLevel}`,
+        weapon: `武器等级 Lv.${save.weaponLevel}`,
+        skill: `技能威力 Lv.${save.skillPowerLevel}`
+    };
+    for (const type of ['health', 'attack', 'weapon', 'skill'] as PermanentUpgrade[]) {
+        const label = handles.upgradeLabels[type];
+        const btn = handles.upgradeButtons[type];
+        if (!label) continue;
+        const level = ctx.getUpgradeLevel(type);
+        const max = ctx.getUpgradeMaxLevel(type);
+        const cost = ctx.getUpgradeCost(type);
+        label.string = level >= max
+            ? `${upgradeTitles[type]}\n已满级`
+            : `${upgradeTitles[type]}\n升级 ${cost} 金`;
+        if (btn) {
+            host.setButtonState(btn, level >= max ? 'selected' : (save.gold >= cost ? 'available' : 'disabled'));
+        }
+    }
+    for (let slot = 0; slot < 2; slot++) {
+        const equipped = save.skillLoadout[slot];
+        const name = equipped ? ctx.skillNames[equipped] : '空槽';
+        const prefix = ctx.activeSkillSlot === slot ? '▶ ' : '';
+        if (handles.slotLabels[slot]) handles.slotLabels[slot].string = `${prefix}槽位 ${slot + 1}\n${name}`;
+        if (handles.slotButtons[slot]) {
+            host.setButtonState(handles.slotButtons[slot], ctx.activeSkillSlot === slot ? 'selected' : 'normal');
+        }
+        const iconNode = handles.slotIconNodes[slot];
+        if (iconNode) {
+            if (equipped) ctx.drawSkillIcon(iconNode, equipped, 36);
+            else ctx.drawEmptySkillIcon(iconNode, 36);
+        }
+    }
+    for (const skill of Object.keys(handles.skillLabels) as SkillType[]) {
+        const label = handles.skillLabels[skill];
+        const btn = handles.skillButtons[skill];
+        if (!label) continue;
+        const iconNode = handles.skillIconNodes[skill];
+        if (iconNode) ctx.drawSkillIcon(iconNode, skill, 36);
+        const unlocked = ctx.isSkillUnlocked(skill);
+        const equippedHere = save.skillLoadout[0] === skill || save.skillLoadout[1] === skill;
+        if (unlocked) {
+            label.string = `${ctx.skillNames[skill]}\n冷却 ${ctx.skillCooldowns[skill]}s`;
+        } else {
+            label.string = `${ctx.skillNames[skill]}\n${ctx.skillUnlockDescription(skill)}`;
+        }
+        if (btn) {
+            host.setButtonState(btn, !unlocked ? 'disabled' : (equippedHere ? 'selected' : 'normal'));
+        }
+    }
+}
