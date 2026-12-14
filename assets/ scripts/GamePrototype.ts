@@ -1,565 +1,67 @@
 import { _decorator, Component, Node, Graphics, Color, Label, LabelOutline, Button, UIOpacity, UITransform, Widget, Vec3, EventTouch, Sprite, SpriteFrame, ImageAsset, Texture2D, Tween, tween, Layers, sys, view, AudioClip, AudioSource, assetManager, AssetManager, Mask, BlockInputEvents } from 'cc';
+import type {
+    WeaponType,
+    SkillType,
+    ProjectileVisual,
+    SoldierType,
+    EnemyType,
+    SkillSlot,
+    PermanentUpgrade,
+    RoguelikeUpgradeType,
+    ButtonState,
+    ModalType,
+    AttackAnimStyle,
+    WalkAnimProfile,
+    UnitAnimState,
+    FootDustParticle,
+    BufferedBarDrawState,
+    MenuButtonBounds,
+    UIButtonVariant,
+    UIButtonHandle,
+    EnemyData,
+    SoldierData,
+    ProjectileData,
+    SilverDropData,
+    SaveData,
+    DouyinRewardedVideoAd,
+    DouyinSidebarApi,
+    HeroData
+} from './game/types';
+import {
+    ROGUELIKE_UPGRADE_POOL,
+    THEME,
+    ENEMY_TYPES,
+    ENEMY_CONFIG,
+    ENEMY_GALLERY_NAMES,
+    ENEMY_GALLERY_HINTS,
+    SKILL_GALLERY_EFFECTS,
+    DAILY_AD_GOLD_LIMIT,
+    DAILY_AD_GOLD_REWARD,
+    REWARDED_VIDEO_AD_UNIT_ID,
+    SIGN_IN_REWARDS,
+    DAILY_TASKS,
+    DESIGN_SCREEN_WIDTH,
+    BATTLEFIELD_WIDTH,
+    BATTLEFIELD_LEFT,
+    BATTLEFIELD_RIGHT,
+    ENEMY_SPAWN_X,
+    ENEMY_CAVE_X
+} from './game/config';
+import { RetroSound } from './game/audio';
+import {
+    SAVE_VERSION,
+    loadSaveIntoTarget,
+    writeSaveToStorage,
+    isSkillType as isValidSkillType
+} from './game/save';
+import {
+    takePooledNode as takeNodeFromPool,
+    acquirePooledNode as acquireNodeFromPool,
+    acquirePooledGraphics as acquireGraphicsFromPool,
+    recyclePooledNode as recycleNodeToPool,
+    clearNodePools
+} from './game/pool';
 const { ccclass, property } = _decorator;
-
-type WeaponType = 'shotgun' | 'blade';
-type SkillType = 'shotgunBlast' | 'arrowRain' | 'iceRing' | 'kingHorn' | 'firewave' | 'inferno';
-type ProjectileVisual = 'default' | 'shotgunBlast' | 'firewave';
-type SoldierType = 'infantry' | 'archer' | 'spearman' | 'heavy' | 'healer' | 'knight';
-type EnemyType = 'club' | 'archer' | 'spear' | 'swordShield' | 'axe' | 'flail' | 'trident' | 'imp' | 'drum';
-type SkillSlot = 0 | 1;
-type PermanentUpgrade = 'health' | 'attack' | 'weapon' | 'skill';
-type RoguelikeUpgradeType =
-    | 'heroPower'
-    | 'barracksDiscount'
-    | 'soldierFrenzy'
-    | 'gateFortitude'
-    | 'skillMastery'
-    | 'archerVolley'
-    | 'infantryThorns';
-type ButtonState = 'normal' | 'available' | 'selected' | 'disabled';
-type ModalType = 'healthNotice' | 'pause' | 'settings' | 'gallery' | 'comingSoon' | 'sidebarReward' | 'camp' | 'stageSelect' | 'signIn' | 'dailyTasks' | 'roguelikeUpgrade';
-type AttackAnimStyle =
-    | 'none'
-    | 'punch'
-    | 'blade'
-    | 'shotgun'
-    | 'bladeWave'
-    | 'infantrySlash'
-    | 'spearThrust'
-    | 'heavySmash'
-    | 'knightCharge'
-    | 'bowShot'
-    | 'healerCast'
-    | 'enemySlash'
-    | 'bossSmash';
-
-const ROGUELIKE_UPGRADE_POOL: RoguelikeUpgradeType[] = [
-    'heroPower', 'barracksDiscount', 'soldierFrenzy', 'gateFortitude', 'skillMastery', 'archerVolley', 'infantryThorns'
-];
-
-interface WalkAnimProfile {
-    leanAngle: number;
-}
-
-interface UnitAnimState {
-    attackTimer: number;
-    attackDuration: number;
-    attackStyle: AttackAnimStyle;
-    attackDir: number;
-    hitTimer: number;
-    hitDuration: number;
-    hitDir: number;
-    hitCooldown: number;
-    poseLockTimer: number;
-    flashNode: Node | null;
-    walkProfile: WalkAnimProfile;
-    isMoving: boolean;
-    moveDir: number;
-    moveSpeedFactor: number;
-    walkBlend: number;
-    dustTimer: number;
-    dustOffsetY: number;
-}
-
-interface FootDustParticle {
-    node: Node;
-    age: number;
-    lifetime: number;
-    velocityX: number;
-    velocityY: number;
-    startOpacity: number;
-}
-
-interface BufferedBarDrawState {
-    width: number;
-    height: number;
-    hp: number;
-    bufferHp: number;
-    maxHp: number;
-    fillColor: Color;
-    borderColor: Color;
-}
-
-interface MenuButtonBounds {
-    top?: number;
-    bottom?: number;
-    height?: number;
-}
-
-type UIButtonVariant = 'default' | 'primaryGold' | 'secondarySlate';
-
-interface UIButtonHandle {
-    node: Node;
-    button: Button;
-    bodyLayer: Node;
-    highlightLayer: Node;
-    shadowLayer?: Node;
-    width: number;
-    height: number;
-    accentColor?: Color;
-    state?: ButtonState;
-    variant?: UIButtonVariant;
-    spriteFrame?: SpriteFrame | null;
-    autoSpriteKey?: 'btn_battle_card' | 'btn_square_icon';
-}
-
-const THEME = {
-    PANEL_BG: new Color(22, 26, 35, 244),         // #161A23 深石板夜蓝
-    DOCK_BG: new Color(20, 24, 32, 236),          // #141820
-    CARD_BG: new Color(34, 40, 52, 242),          // #222834
-    CARD_READY_BG: new Color(42, 50, 66, 246),    // #2A3242
-    CARD_SELECTED_BG: new Color(52, 60, 78, 250), // #343C4E
-    BORDER_GOLD: new Color(214, 168, 72, 255),    // #D6A848 暖金铆钉边
-    HIGHLIGHT_GOLD: new Color(245, 208, 118, 255),// #F5D076
-    INNER_HIGHLIGHT: new Color(245, 208, 118, 115),
-    DROP_SHADOW: new Color(8, 5, 4, 150),
-    TEXT_WARM_WHITE: new Color(247, 239, 226, 255), // #F7EFE2
-    TEXT_WARM_GRAY: new Color(184, 172, 160, 255),  // #B8ACA0
-    OUTLINE_DARK: new Color(18, 13, 10, 255),       // #120D0A
-    ALLY_GREEN: new Color(56, 161, 105, 255),       // #38A169
-    ENEMY_RED: new Color(197, 48, 48, 255),         // #C53030
-    SILVER_BLUE: new Color(99, 179, 237, 255),      // #63B3ED
-    GOLD_AMBER: new Color(236, 201, 75, 255),       // #ECC94B
-    DISABLED_GRAY: new Color(119, 119, 119, 255),   // #777777
-    HP_BUFFER: new Color(245, 218, 150, 235),
-};
-
-interface EnemyConfig {
-    unlockStage: number;
-    hp: number;
-    speed: number;
-    attackDamage: number;
-    attackRange: number;
-    attackCooldown: number;
-    gateDamage: number;
-    silverReward: number;
-    goldReward: number;
-    damageReduction: number;
-    displayScale: number;
-    supportRange: number;
-    color: Color;
-}
-
-const ENEMY_TYPES: EnemyType[] = [
-    'club', 'archer', 'spear', 'swordShield', 'axe', 'flail', 'trident', 'imp', 'drum'
-];
-
-const ENEMY_CONFIG: Record<EnemyType, EnemyConfig> = {
-    club: {
-        unlockStage: 1, hp: 82, speed: 48, attackDamage: 13,
-        attackRange: 42, attackCooldown: 0.85, gateDamage: 12, silverReward: 5,
-        goldReward: 3, damageReduction: 0, displayScale: 1, supportRange: 0,
-        color: new Color(191, 69, 53)
-    },
-    archer: {
-        unlockStage: 3, hp: 68, speed: 38, attackDamage: 15,
-        attackRange: 220, attackCooldown: 1.25, gateDamage: 9, silverReward: 6,
-        goldReward: 4, damageReduction: 0, displayScale: 1, supportRange: 0,
-        color: new Color(166, 78, 60)
-    },
-    spear: {
-        unlockStage: 6, hp: 118, speed: 42, attackDamage: 21,
-        attackRange: 68, attackCooldown: 1.02, gateDamage: 17, silverReward: 8,
-        goldReward: 6, damageReduction: 0, displayScale: 1.06, supportRange: 0,
-        color: new Color(169, 82, 54)
-    },
-    swordShield: {
-        unlockStage: 9, hp: 196, speed: 29, attackDamage: 19,
-        attackRange: 46, attackCooldown: 1.02, gateDamage: 19, silverReward: 10,
-        goldReward: 7, damageReduction: 0.48, displayScale: 1.08, supportRange: 0,
-        color: new Color(131, 57, 55)
-    },
-    axe: {
-        unlockStage: 13, hp: 158, speed: 35, attackDamage: 30,
-        attackRange: 52, attackCooldown: 1.18, gateDamage: 25, silverReward: 12,
-        goldReward: 9, damageReduction: 0, displayScale: 1.1, supportRange: 0,
-        color: new Color(178, 78, 48)
-    },
-    flail: {
-        unlockStage: 17, hp: 185, speed: 31, attackDamage: 27,
-        attackRange: 78, attackCooldown: 1.32, gateDamage: 27, silverReward: 15,
-        goldReward: 11, damageReduction: 0, displayScale: 1.18, supportRange: 0,
-        color: new Color(149, 64, 58)
-    },
-    trident: {
-        unlockStage: 21, hp: 218, speed: 34, attackDamage: 33,
-        attackRange: 92, attackCooldown: 1.08, gateDamage: 31, silverReward: 18,
-        goldReward: 13, damageReduction: 0, displayScale: 1.17, supportRange: 0,
-        color: new Color(142, 78, 70)
-    },
-    imp: {
-        unlockStage: 25, hp: 96, speed: 76, attackDamage: 20,
-        attackRange: 38, attackCooldown: 0.48, gateDamage: 17, silverReward: 17,
-        goldReward: 14, damageReduction: 0, displayScale: 0.78, supportRange: 0,
-        color: new Color(194, 66, 66)
-    },
-    drum: {
-        unlockStage: 27, hp: 226, speed: 25, attackDamage: 16,
-        attackRange: 48, attackCooldown: 1.05, gateDamage: 21, silverReward: 20,
-        goldReward: 16, damageReduction: 0, displayScale: 1.1, supportRange: 230,
-        color: new Color(171, 82, 49)
-    }
-};
-
-const ENEMY_GALLERY_NAMES: Record<EnemyType, string> = {
-    club: '骷髅棍兵',
-    archer: '骷髅弓手',
-    spear: '骷髅长枪兵',
-    swordShield: '骷髅刀盾兵',
-    axe: '骷髅战斧兵',
-    flail: '骷髅链锤兵',
-    trident: '骷髅三叉戟兵',
-    imp: '骷髅小鬼',
-    drum: '骷髅战鼓手'
-};
-
-const ENEMY_GALLERY_HINTS: Record<EnemyType, string> = {
-    club: '近战突进，持续压迫城门',
-    archer: '远程射击，威胁我方后排',
-    spear: '长枪突刺，攻击范围较远',
-    swordShield: '高减伤护甲，破甲攻击可克制',
-    axe: '重击高伤，对城门威胁较大',
-    flail: '长柄挥击，打击范围宽',
-    trident: '高血量，长距离突刺',
-    imp: '高速突进，攻击频率极高',
-    drum: '战鼓支援，鼓舞附近敌军'
-};
-
-const SKILL_GALLERY_EFFECTS: Record<SkillType, string> = {
-    shotgunBlast: '近距离扇形爆发',
-    arrowRain: '范围箭雨打击敌军',
-    iceRing: '范围伤害并减速',
-    kingHorn: '鼓舞全军，强化战斗',
-    firewave: '发射烈焰斩空波',
-    inferno: '范围爆发并施加灼烧'
-};
-
-interface EnemyData {
-    type: EnemyType;
-    x: number;
-    yOffset: number;
-    hp: number;
-    maxHp: number;
-    bufferHp: number;
-    speed: number;
-    reward: number;
-    goldReward: number;
-    gateDamage: number;
-    attackDamage: number;
-    attackRange: number;
-    attackCooldown: number;
-    damageReduction: number;
-    hitStopTimer: number;
-    heroKnockbackCooldown: number;
-    elite: boolean;
-    boss: boolean;
-    slowTimer: number;
-    burnTimer: number;
-    burnTick: number;
-    buffTimer: number;
-    supportCd: number;
-    displayScale: number;
-    attackCd: number;
-    node: Node;
-    body: Node;
-    bar: Node;
-    anim: UnitAnimState;
-    animFrameTimer: number;
-    animFrameIndex: number;
-}
-
-interface SoldierData {
-    type: SoldierType;
-    x: number;
-    yOffset: number;
-    hp: number;
-    maxHp: number;
-    bufferHp: number;
-    attackCd: number;
-    node: Node;
-    body: Node;
-    bar: Node;
-    anim: UnitAnimState;
-    animFrameTimer: number;
-    animFrameIndex: number;
-}
-
-interface ProjectileData {
-    x: number;
-    y: number;
-    vx: number;
-    vy: number;
-    damage: number;
-    armorPierce: boolean;
-    burn: number;
-    heroKnockback: number;
-    targetFaction: 'enemy' | 'ally';
-    visual?: ProjectileVisual;
-    age?: number;
-    node: Node;
-}
-
-interface SilverDropData {
-    x: number;
-    age: number;
-    phase: number;
-    amount: number;
-    currency: 'silver' | 'gold';
-    node: Node;
-}
-
-interface SaveData {
-    version: number;
-    gold: number;
-    dailyAdGoldDate?: string;
-    dailyAdGoldCount: number;
-    maxCompletedStage: number;
-    selectedStage: number;
-    highestEndlessWave: number;
-    soundEnabled: boolean;
-    bgmEnabled: boolean;
-    sfxEnabled: boolean;
-    reduceScreenShakeAndFlash: boolean;
-    lastSidebarRewardDate?: string;
-    signInDays: number;
-    lastSignInDate?: string;
-    dailyTaskDate?: string;
-    dailyKills: number;
-    dailyClears: number;
-    dailyUpgrades: number;
-    dailyClaimed: boolean[];
-    bladeUnlocked: boolean;
-    equippedWeapon: WeaponType;
-    healthLevel: number;
-    attackLevel: number;
-    weaponLevel: number;
-    skillPowerLevel: number;
-    skillLoadout: [SkillType | null, SkillType | null];
-}
-
-const SAVE_VERSION = 4;
-const SAVE_MIGRATIONS: Partial<Record<number, (data: Partial<SaveData>) => Partial<SaveData>>> = {
-    1: (data) => ({
-        ...data,
-        signInDays: data.signInDays ?? 0,
-        dailyKills: data.dailyKills ?? 0,
-        dailyClears: data.dailyClears ?? 0,
-        dailyUpgrades: data.dailyUpgrades ?? 0,
-        dailyClaimed: data.dailyClaimed ?? [false, false, false]
-    }),
-    2: (data) => ({
-        ...data,
-        dailyAdGoldCount: data.dailyAdGoldCount ?? 0
-    }),
-    3: (data) => ({
-        ...data,
-        bgmEnabled: data.bgmEnabled ?? (data.soundEnabled !== false),
-        sfxEnabled: data.sfxEnabled ?? (data.soundEnabled !== false)
-    })
-};
-const DAILY_AD_GOLD_LIMIT = 5;
-const DAILY_AD_GOLD_REWARD = 100;
-const REWARDED_VIDEO_AD_UNIT_ID = 'replace-with-douyin-ad-unit-id';
-const SIGN_IN_REWARDS = [60, 80, 100, 120, 150, 180, 300] as const;
-const DAILY_TASKS = [
-    { title: '击杀 50 名敌人', target: 50, reward: 80 },
-    { title: '通关任意 1 关', target: 1, reward: 100 },
-    { title: '在营地升级 1 次', target: 1, reward: 60 }
-] as const;
-const DESIGN_SCREEN_WIDTH = 720;
-const BATTLEFIELD_WIDTH = DESIGN_SCREEN_WIDTH * 3;
-const BATTLEFIELD_LEFT = -DESIGN_SCREEN_WIDTH / 2;
-const BATTLEFIELD_RIGHT = BATTLEFIELD_LEFT + BATTLEFIELD_WIDTH;
-const ENEMY_SPAWN_X = BATTLEFIELD_RIGHT - 120;
-const ENEMY_CAVE_X = BATTLEFIELD_RIGHT - 50;
-
-interface DouyinRewardedVideoAd {
-    show: () => Promise<void>;
-    onClose: (callback: (result?: { isEnded?: boolean }) => void) => void;
-    onError: (callback: (error?: { errMsg?: string }) => void) => void;
-}
-
-interface DouyinSidebarApi {
-    createRewardedVideoAd?: (options: { adUnitId: string }) => DouyinRewardedVideoAd;
-    checkScene?: (options: {
-        scene: 'sidebar';
-        success: (result: { isExist?: boolean }) => void;
-        fail?: () => void;
-    }) => void;
-    onShow?: (callback: (result?: { launch_from?: string; location?: string }) => void) => void;
-    navigateToScene?: (options: {
-        scene: 'sidebar';
-        fail?: (error?: { errMsg?: string }) => void;
-    }) => void;
-}
-
-interface HeroData {
-    x: number;
-    targetX: number;
-    hp: number;
-    maxHp: number;
-    bufferHp: number;
-    level: number;
-    attackCd: number;
-    hurtCd: number;
-    reviveTimer: number;
-    combo: number;
-    bladeSlashHorizontal: boolean;
-    animFrameTimer: number;
-    animFrameIndex: number;
-    facingRight: boolean;
-    node: Node;
-    body: Node;
-    hpBar: Node;
-    tag: Label;
-    anim: UnitAnimState;
-}
-
-/** 零外部依赖的 WebAudio 复古合成音效管理器 */
-class RetroSound {
-    private ctx: AudioContext | null = null;
-    public enabled = true;
-
-    public unlock() {
-        try {
-            const AudioCtx = (globalThis as any).AudioContext || (globalThis as any).webkitAudioContext;
-            if (!AudioCtx) return;
-            if (!this.ctx) {
-                this.ctx = new AudioCtx();
-            }
-            if (this.ctx && this.ctx.state === 'suspended') {
-                this.ctx.resume().catch(() => {});
-            }
-        } catch {
-            // 音频环境不可用时安全忽略
-        }
-    }
-
-    private getRunningCtx(): AudioContext | null {
-        try {
-            if (!this.ctx || this.ctx.state !== 'running') return null;
-            return this.ctx;
-        } catch {
-            return null;
-        }
-    }
-
-    private playTone(
-        startFreq: number,
-        endFreq: number,
-        duration: number,
-        type: OscillatorType,
-        volume: number,
-        delay = 0
-    ) {
-        if (!this.enabled) return;
-        const ctx = this.getRunningCtx();
-        if (!ctx) return;
-        try {
-            const now = ctx.currentTime + delay;
-            const osc = ctx.createOscillator();
-            const gain = ctx.createGain();
-            osc.type = type;
-            osc.frequency.setValueAtTime(Math.max(20, startFreq), now);
-            osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
-            gain.gain.setValueAtTime(volume, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-            osc.connect(gain);
-            gain.connect(ctx.destination);
-            osc.start(now);
-            osc.stop(now + duration);
-        } catch {
-            // 安全跳过
-        }
-    }
-
-    private playNoise(duration: number, filterFreq: number, volume: number, delay = 0) {
-        if (!this.enabled) return;
-        const ctx = this.getRunningCtx();
-        if (!ctx) return;
-        try {
-            const now = ctx.currentTime + delay;
-            const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * duration));
-            const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
-            const data = buffer.getChannelData(0);
-            for (let i = 0; i < sampleCount; i++) {
-                data[i] = Math.random() * 2 - 1;
-            }
-            const src = ctx.createBufferSource();
-            src.buffer = buffer;
-
-            const filter = ctx.createBiquadFilter();
-            filter.type = 'lowpass';
-            filter.frequency.setValueAtTime(filterFreq, now);
-
-            const gain = ctx.createGain();
-            gain.gain.setValueAtTime(volume, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-
-            src.connect(filter);
-            filter.connect(gain);
-            gain.connect(ctx.destination);
-            src.start(now);
-            src.stop(now + duration);
-        } catch {
-            // 安全跳过
-        }
-    }
-
-    public playBuild() {
-        this.playTone(330, 440, 0.07, 'square', 0.08, 0);
-        this.playTone(494, 587, 0.09, 'triangle', 0.1, 0.06);
-    }
-
-    public playUpgrade() {
-        this.playTone(440, 440, 0.06, 'triangle', 0.09, 0);
-        this.playTone(554, 554, 0.06, 'triangle', 0.09, 0.055);
-        this.playTone(659, 880, 0.11, 'triangle', 0.11, 0.11);
-    }
-
-    public playArrowHit() {
-        this.playTone(760, 260, 0.055, 'triangle', 0.065);
-    }
-
-    public playIceHit() {
-        this.playTone(1046, 1318, 0.07, 'sine', 0.07, 0);
-        this.playTone(1568, 1175, 0.08, 'sine', 0.05, 0.04);
-    }
-
-    public playCatapultSplash() {
-        this.playNoise(0.16, 650, 0.14);
-        this.playTone(150, 52, 0.16, 'sawtooth', 0.1);
-    }
-
-    public playMeteor() {
-        this.playNoise(0.55, 480, 0.22);
-        this.playTone(190, 36, 0.55, 'sawtooth', 0.16);
-    }
-
-    public playWallHit() {
-        this.playTone(125, 45, 0.14, 'triangle', 0.14);
-    }
-
-    public playHeroVolley() {
-        this.playTone(620, 880, 0.05, 'triangle', 0.075, 0);
-        this.playTone(740, 1046, 0.05, 'triangle', 0.075, 0.045);
-        this.playTone(880, 1244, 0.07, 'triangle', 0.085, 0.09);
-    }
-
-    public playVictory() {
-        this.playTone(523, 523, 0.11, 'triangle', 0.11, 0);
-        this.playTone(659, 659, 0.11, 'triangle', 0.11, 0.11);
-        this.playTone(784, 784, 0.11, 'triangle', 0.11, 0.22);
-        this.playTone(1046, 1046, 0.28, 'triangle', 0.13, 0.34);
-    }
-
-    public playGameOver() {
-        this.playTone(392, 370, 0.14, 'square', 0.1, 0);
-        this.playTone(349, 330, 0.14, 'square', 0.1, 0.14);
-        this.playTone(311, 294, 0.14, 'square', 0.1, 0.28);
-        this.playTone(261, 196, 0.3, 'square', 0.12, 0.42);
-    }
-}
 
 @ccclass('GamePrototype')
 export class GamePrototype extends Component {
@@ -965,6 +467,8 @@ export class GamePrototype extends Component {
     private projectilePool: Node[] = [];
     private damageTextPool: Node[] = [];
     private footDustPool: Node[] = [];
+    private gfxEffectPool: Node[] = [];
+    private floatingTextPool: Node[] = [];
     private enemyBarStatuses = new WeakMap<EnemyData, 'burning' | 'slowed' | 'normal'>();
     private bufferedBarDrawStates = new WeakMap<Node, BufferedBarDrawState>();
     private silverDrops: SilverDropData[] = [];
@@ -1556,163 +1060,26 @@ export class GamePrototype extends Component {
     }
 
     private loadPersistentSave() {
-        try {
-            this.preserveUnsupportedSave = false;
-            const raw = sys.localStorage.getItem(this.SAVE_KEY);
-            let parsed: Partial<SaveData> | null = null;
-            let recoveredFromBackup = false;
-
-            if (raw) {
-                try {
-                    parsed = this.parseSaveData(raw);
-                } catch (e) {
-                    console.error('主存档解析失败，尝试读取备份。', e);
-                }
-            }
-
-            if (!parsed) {
-                const backupRaw = sys.localStorage.getItem(`${this.SAVE_KEY}-bak`);
-                if (!backupRaw) return;
-                try {
-                    parsed = this.parseSaveData(backupRaw);
-                    recoveredFromBackup = true;
-                } catch (e) {
-                    console.error('读取营地存档备份失败，使用默认存档。', e);
-                    return;
-                }
-            }
-
-            let version = parsed.version === undefined ? 1 : parsed.version;
-            if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
-                console.error('营地存档版本无效，使用默认存档。');
-                return;
-            }
-            const needsMigration = parsed.version === undefined || version < SAVE_VERSION;
-            if (version > SAVE_VERSION) {
-                this.preserveUnsupportedSave = true;
-                console.warn(`营地存档版本 ${version} 高于当前版本 ${SAVE_VERSION}，已拒绝加载和覆盖。`);
-                return;
-            }
-
-            while (version < SAVE_VERSION) {
-                const migrate = SAVE_MIGRATIONS[version];
-                if (!migrate) {
-                    console.error(`缺少营地存档版本 ${version} 的迁移逻辑，使用默认存档。`);
-                    return;
-                }
-                parsed = migrate(parsed);
-                version++;
-                parsed.version = version;
-            }
-            parsed.version = version;
-
-            if (recoveredFromBackup) {
-                try {
-                    sys.localStorage.setItem(this.SAVE_KEY, JSON.stringify(parsed));
-                    console.warn('主存档不可用，已从备份恢复。');
-                } catch (e) {
-                    console.error('恢复营地存档备份失败。', e);
-                }
-            }
-
-            this.save.version = version;
-            this.save.gold = this.nonNegativeInteger(parsed.gold, 0);
-            this.save.dailyAdGoldCount = Math.min(
-                DAILY_AD_GOLD_LIMIT,
-                this.nonNegativeInteger(parsed.dailyAdGoldCount, 0)
-            );
-            this.save.dailyAdGoldDate =
-                typeof parsed.dailyAdGoldDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.dailyAdGoldDate)
-                    ? parsed.dailyAdGoldDate
-                    : undefined;
-            this.save.maxCompletedStage = Math.min(30, this.nonNegativeInteger(parsed.maxCompletedStage, 0));
-            this.save.selectedStage = Math.max(1, Math.min(30, this.nonNegativeInteger(parsed.selectedStage, 1)));
-            this.save.highestEndlessWave = this.nonNegativeInteger(parsed.highestEndlessWave, 0);
-            const legacySound = parsed.soundEnabled !== false;
-            this.save.bgmEnabled = parsed.bgmEnabled !== undefined ? parsed.bgmEnabled !== false : legacySound;
-            this.save.sfxEnabled = parsed.sfxEnabled !== undefined ? parsed.sfxEnabled !== false : legacySound;
-            this.save.soundEnabled = this.save.bgmEnabled || this.save.sfxEnabled;
-            this.sound.enabled = this.save.sfxEnabled;
-            this.save.reduceScreenShakeAndFlash = parsed.reduceScreenShakeAndFlash === true;
-            this.save.signInDays = Math.min(7, this.nonNegativeInteger(parsed.signInDays, 0));
-            this.save.lastSignInDate =
-                typeof parsed.lastSignInDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.lastSignInDate)
-                    ? parsed.lastSignInDate
-                    : undefined;
-            this.save.dailyTaskDate =
-                typeof parsed.dailyTaskDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.dailyTaskDate)
-                    ? parsed.dailyTaskDate
-                    : undefined;
-            this.save.dailyKills = Math.min(DAILY_TASKS[0].target, this.nonNegativeInteger(parsed.dailyKills, 0));
-            this.save.dailyClears = Math.min(DAILY_TASKS[1].target, this.nonNegativeInteger(parsed.dailyClears, 0));
-            this.save.dailyUpgrades = Math.min(DAILY_TASKS[2].target, this.nonNegativeInteger(parsed.dailyUpgrades, 0));
-            const claimedTasks = Array.isArray(parsed.dailyClaimed) ? parsed.dailyClaimed : [];
-            this.save.dailyClaimed = DAILY_TASKS.map((_, index) => claimedTasks[index] === true);
-            this.save.bladeUnlocked = parsed.bladeUnlocked === true;
-            this.save.equippedWeapon = parsed.equippedWeapon === 'blade' && this.save.bladeUnlocked ? 'blade' : 'shotgun';
-            this.save.healthLevel = Math.min(10, this.nonNegativeInteger(parsed.healthLevel, 0));
-            this.save.attackLevel = Math.min(10, this.nonNegativeInteger(parsed.attackLevel, 0));
-            this.save.weaponLevel = Math.min(10, this.nonNegativeInteger(parsed.weaponLevel, 0));
-            this.save.skillPowerLevel = Math.min(10, this.nonNegativeInteger(parsed.skillPowerLevel, 0));
-            this.save.lastSidebarRewardDate =
-                typeof parsed.lastSidebarRewardDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.lastSidebarRewardDate)
-                    ? parsed.lastSidebarRewardDate
-                    : undefined;
-            const slots = Array.isArray(parsed.skillLoadout) ? parsed.skillLoadout : [];
-            const firstSkill = slots[0];
-            const secondSkill = slots[1];
-            this.save.skillLoadout = [
-                this.isSkillType(firstSkill) && this.isSkillUnlocked(firstSkill) ? firstSkill : 'shotgunBlast',
-                this.isSkillType(secondSkill) && this.isSkillUnlocked(secondSkill) && secondSkill !== firstSkill ? secondSkill : null
-            ];
-            const dailyTasksReset = this.resetDailyTasksIfNeeded();
-            const dailyAdGoldReset = this.resetDailyAdGoldIfNeeded();
-            if (needsMigration || dailyTasksReset || dailyAdGoldReset) this.savePersistentData();
-        } catch (e) {
-            console.error('读取营地存档失败，使用默认存档。', e);
+        const result = loadSaveIntoTarget(
+            this.SAVE_KEY,
+            this.save,
+            (skill) => this.isSkillUnlocked(skill)
+        );
+        this.preserveUnsupportedSave = result.preserveUnsupportedSave;
+        this.sound.enabled = this.save.sfxEnabled;
+        const dailyTasksReset = this.resetDailyTasksIfNeeded();
+        const dailyAdGoldReset = this.resetDailyAdGoldIfNeeded();
+        if (result.needsWriteBack || dailyTasksReset || dailyAdGoldReset) {
+            this.savePersistentData();
         }
     }
 
     private savePersistentData() {
-        try {
-            if (this.preserveUnsupportedSave) return;
-
-            const currentRaw = sys.localStorage.getItem(this.SAVE_KEY);
-            if (currentRaw) {
-                const currentVersion = this.getPersistentSaveVersion(currentRaw);
-                if (currentVersion !== null && currentVersion > SAVE_VERSION) {
-                    this.preserveUnsupportedSave = true;
-                    console.warn(`营地存档版本 ${currentVersion} 高于当前版本 ${SAVE_VERSION}，已拒绝覆盖。`);
-                    return;
-                }
-                if (currentVersion !== null) {
-                    sys.localStorage.setItem(`${this.SAVE_KEY}-bak`, currentRaw);
-                }
-            }
-
-            this.save.version = SAVE_VERSION;
-            sys.localStorage.setItem(this.SAVE_KEY, JSON.stringify(this.save));
-        } catch (e) {
-            console.error('保存营地进度失败。', e);
-        }
-    }
-
-    private parseSaveData(raw: string): Partial<SaveData> {
-        const parsed: unknown = JSON.parse(raw);
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-            throw new Error('存档内容不是有效对象。');
-        }
-        return parsed as Partial<SaveData>;
-    }
-
-    private getPersistentSaveVersion(raw: string): number | null {
-        try {
-            const parsed = this.parseSaveData(raw);
-            const version = parsed.version === undefined ? 1 : parsed.version;
-            return typeof version === 'number' && Number.isInteger(version) && version >= 1 ? version : null;
-        } catch {
-            return null;
-        }
+        this.preserveUnsupportedSave = writeSaveToStorage(
+            this.SAVE_KEY,
+            this.save,
+            this.preserveUnsupportedSave
+        );
     }
 
     private getDouyinSidebarApi(): DouyinSidebarApi | null {
@@ -1962,8 +1329,7 @@ export class GamePrototype extends Component {
     }
 
     private isSkillType(value: unknown): value is SkillType {
-        return value === 'shotgunBlast' || value === 'arrowRain' || value === 'iceRing' ||
-            value === 'kingHorn' || value === 'firewave' || value === 'inferno';
+        return isValidSkillType(value);
     }
 
     private isSkillUnlocked(skill: SkillType): boolean {
@@ -6275,19 +5641,32 @@ export class GamePrototype extends Component {
     }
 
     private drawPunchEffect(target: EnemyData) {
-        const effect = this.createNode(this.world, 'PunchImpact', this.hero.x + (target.x >= this.hero.x ? 31 : -31), this.LANE_Y);
-        const g = effect.addComponent(Graphics);
+        const { node: effect, g } = this.acquirePooledGraphics(
+            this.gfxEffectPool,
+            this.world,
+            'PunchImpact',
+            this.hero.x + (target.x >= this.hero.x ? 31 : -31),
+            this.LANE_Y
+        );
         g.strokeColor = new Color(255, 231, 176, 230);
         g.lineWidth = 5;
         g.circle(0, 0, 19);
         g.stroke();
-        tween(effect).to(0.12, { scale: new Vec3(1.7, 1.7, 1) }).call(() => { if (effect.isValid) effect.destroy(); }).start();
+        tween(effect)
+            .to(0.12, { scale: new Vec3(1.7, 1.7, 1) })
+            .call(() => { if (effect.isValid) this.recyclePooledNode(effect, this.gfxEffectPool); })
+            .start();
     }
 
     private drawBladeArc(direction: number, reach: number, combo: number) {
-        const arc = this.createNode(this.world, 'FlameBladeArc', this.hero.x + direction * 38, this.LANE_Y);
+        const { node: arc, g } = this.acquirePooledGraphics(
+            this.gfxEffectPool,
+            this.world,
+            'FlameBladeArc',
+            this.hero.x + direction * 38,
+            this.LANE_Y
+        );
         arc.setScale(direction, 1, 1);
-        const g = arc.addComponent(Graphics);
         g.strokeColor = combo === 2 ? new Color(255, 227, 108, 250) : new Color(255, 115, 43, 240);
         g.lineWidth = combo === 2 ? 13 : 9;
         g.arc(0, 0, Math.min(66, reach * 0.52), -1.0, 0.9, false);
@@ -6296,12 +5675,14 @@ export class GamePrototype extends Component {
         g.lineWidth = 4;
         g.arc(0, 0, Math.min(50, reach * 0.4), -0.85, 0.75, false);
         g.stroke();
-        tween(arc).to(0.17, { scale: new Vec3(direction * 1.35, 1.35, 1) }).call(() => { if (arc.isValid) arc.destroy(); }).start();
+        tween(arc)
+            .to(0.17, { scale: new Vec3(direction * 1.35, 1.35, 1) })
+            .call(() => { if (arc.isValid) this.recyclePooledNode(arc, this.gfxEffectPool); })
+            .start();
     }
 
     private drawMuzzleFlash(x: number, y: number, dir: number, color: Color) {
-        const flash = this.createNode(this.world, 'MuzzleFlash', x, y);
-        const g = flash.addComponent(Graphics);
+        const { node: flash, g } = this.acquirePooledGraphics(this.gfxEffectPool, this.world, 'MuzzleFlash', x, y);
         g.fillColor = new Color(color.r, color.g, color.b, 210);
         g.circle(0, 0, 10);
         g.fill();
@@ -6314,33 +5695,57 @@ export class GamePrototype extends Component {
         g.moveTo(0, 0);
         g.lineTo(dir * 20, -7);
         g.stroke();
-        tween(flash).to(0.09, { scale: new Vec3(1.5, 1.5, 1) }).call(() => { if (flash.isValid) flash.destroy(); }).start();
+        tween(flash)
+            .to(0.09, { scale: new Vec3(1.5, 1.5, 1) })
+            .call(() => { if (flash.isValid) this.recyclePooledNode(flash, this.gfxEffectPool); })
+            .start();
     }
 
     private drawEnemyStrikeEffect(enemy: EnemyData) {
         const reach = Math.min(40, Math.max(20, enemy.attackRange * 0.4));
-        const arc = this.createNode(this.world, 'EnemyStrikeArc', enemy.x - reach * 0.85, this.LANE_Y + enemy.yOffset);
-        const g = arc.addComponent(Graphics);
+        const { node: arc, g } = this.acquirePooledGraphics(
+            this.gfxEffectPool,
+            this.world,
+            'EnemyStrikeArc',
+            enemy.x - reach * 0.85,
+            this.LANE_Y + enemy.yOffset
+        );
         g.strokeColor = enemy.boss ? THEME.HIGHLIGHT_GOLD : THEME.ENEMY_RED;
         g.lineWidth = enemy.boss ? 7 : 4.5;
         g.arc(0, 0, reach, Math.PI * 0.58, Math.PI * 1.42, false);
         g.stroke();
-        tween(arc).to(0.14, { scale: new Vec3(1.3, 1.3, 1) }).call(() => { if (arc.isValid) arc.destroy(); }).start();
+        tween(arc)
+            .to(0.14, { scale: new Vec3(1.3, 1.3, 1) })
+            .call(() => { if (arc.isValid) this.recyclePooledNode(arc, this.gfxEffectPool); })
+            .start();
     }
 
     private drawBowFlash(soldier: SoldierData) {
-        const mark = this.createNode(this.world, 'BowFlash', soldier.x + 16, this.LANE_Y + soldier.yOffset + 2);
-        const g = mark.addComponent(Graphics);
+        const { node: mark, g } = this.acquirePooledGraphics(
+            this.gfxEffectPool,
+            this.world,
+            'BowFlash',
+            soldier.x + 16,
+            this.LANE_Y + soldier.yOffset + 2
+        );
         g.strokeColor = THEME.ALLY_GREEN;
         g.lineWidth = 2.5;
         g.arc(0, 0, 11, -0.8, 0.8, false);
         g.stroke();
-        tween(mark).to(0.11, { scale: new Vec3(1.4, 1.4, 1) }).call(() => { if (mark.isValid) mark.destroy(); }).start();
+        tween(mark)
+            .to(0.11, { scale: new Vec3(1.4, 1.4, 1) })
+            .call(() => { if (mark.isValid) this.recyclePooledNode(mark, this.gfxEffectPool); })
+            .start();
     }
 
     private drawHealerCastAura(soldier: SoldierData) {
-        const aura = this.createNode(this.world, 'HealerCastAura', soldier.x, this.LANE_Y + soldier.yOffset + 6);
-        const g = aura.addComponent(Graphics);
+        const { node: aura, g } = this.acquirePooledGraphics(
+            this.gfxEffectPool,
+            this.world,
+            'HealerCastAura',
+            soldier.x,
+            this.LANE_Y + soldier.yOffset + 6
+        );
         g.fillColor = new Color(56, 161, 105, 65);
         g.circle(0, 0, 22);
         g.fill();
@@ -6348,7 +5753,10 @@ export class GamePrototype extends Component {
         g.lineWidth = 2.5;
         g.circle(0, 0, 18);
         g.stroke();
-        tween(aura).to(0.28, { scale: new Vec3(1.65, 1.65, 1) }).call(() => { if (aura.isValid) aura.destroy(); }).start();
+        tween(aura)
+            .to(0.28, { scale: new Vec3(1.65, 1.65, 1) })
+            .call(() => { if (aura.isValid) this.recyclePooledNode(aura, this.gfxEffectPool); })
+            .start();
     }
 
     private updateSoldiers(dt: number) {
@@ -7978,31 +7386,59 @@ export class GamePrototype extends Component {
     }
 
     private spawnFloatingText(x: number, y: number, text: string, color: Color) {
-        const label = this.createLabel(this.world, text, x, y, 17, color);
+        const pooledNode = this.takePooledNode(this.floatingTextPool);
+        let label: Label;
+        if (pooledNode) {
+            const pooledLabel = pooledNode.getComponent(Label);
+            if (pooledLabel) {
+                label = pooledLabel;
+                if (pooledNode.parent !== this.world) pooledNode.setParent(this.world);
+                pooledNode.active = true;
+                pooledNode.setPosition(x, y, 0);
+                pooledNode.setScale(1, 1, 1);
+                label.string = text;
+                label.color = color.clone();
+            } else {
+                pooledNode.destroy();
+                label = this.createLabel(this.world, text, x, y, 17, color);
+            }
+        } else {
+            label = this.createLabel(this.world, text, x, y, 17, color);
+        }
         tween(label.node)
             .to(0.55, { position: new Vec3(x, y + 34, 0) })
-            .call(() => { if (label.node.isValid) label.node.destroy(); })
+            .call(() => { if (label.node.isValid) this.recyclePooledNode(label.node, this.floatingTextPool); })
             .start();
     }
 
     private drawHealEffect(x: number, y: number) {
-        const effect = this.createNode(this.world, 'HealEffect', x, y);
-        const g = effect.addComponent(Graphics);
+        const { node: effect, g } = this.acquirePooledGraphics(this.gfxEffectPool, this.world, 'HealEffect', x, y);
         g.strokeColor = new Color(125, 255, 190, 230);
         g.lineWidth = 3;
         g.circle(0, 0, 20);
         g.stroke();
-        tween(effect).to(0.26, { scale: new Vec3(1.7, 1.7, 1) }).call(() => { if (effect.isValid) effect.destroy(); }).start();
+        tween(effect)
+            .to(0.26, { scale: new Vec3(1.7, 1.7, 1) })
+            .call(() => { if (effect.isValid) this.recyclePooledNode(effect, this.gfxEffectPool); })
+            .start();
     }
 
     private spawnMoveMarker(x: number) {
-        const marker = this.createNode(this.world, 'MoveMarker', x, this.LANE_Y - 36);
-        const g = marker.addComponent(Graphics);
+        const { node: marker, g } = this.acquirePooledGraphics(
+            this.gfxEffectPool,
+            this.world,
+            'MoveMarker',
+            x,
+            this.LANE_Y - 36
+        );
         g.strokeColor = new Color(255, 226, 112, 220);
         g.lineWidth = 3;
         g.circle(0, 0, 14);
         g.stroke();
-        tween(marker).to(0.24, { scale: new Vec3(1.7, 1.7, 1) }).call(() => { if (marker.isValid) marker.destroy(); }).start();
+        tween(marker)
+            .to(0.24, { scale: new Vec3(1.7, 1.7, 1) })
+            .call(() => { if (marker.isValid) this.recyclePooledNode(marker, this.gfxEffectPool); })
+            .start();
     }
 
     private drawGateBar() {
@@ -9110,37 +8546,19 @@ export class GamePrototype extends Component {
     }
 
     private takePooledNode(pool: Node[]): Node | null {
-        while (pool.length > 0) {
-            const node = pool.pop();
-            if (node?.isValid) return node;
-        }
-        return null;
+        return takeNodeFromPool(pool);
     }
 
     private acquirePooledNode(pool: Node[], parent: Node, name: string, x: number, y: number): Node {
-        const node = this.takePooledNode(pool);
-        if (!node) return this.createNode(parent, name, x, y);
-        if (node.parent !== parent) node.setParent(parent);
-        node.active = true;
-        node.setPosition(x, y, 0);
-        node.setScale(1, 1, 1);
-        node.angle = 0;
-        return node;
+        return acquireNodeFromPool(pool, parent, name, x, y, (p, n, px, py) => this.createNode(p, n, px, py));
+    }
+
+    private acquirePooledGraphics(pool: Node[], parent: Node, name: string, x: number, y: number): { node: Node; g: Graphics } {
+        return acquireGraphicsFromPool(pool, parent, name, x, y, (p, n, px, py) => this.createNode(p, n, px, py));
     }
 
     private recyclePooledNode(node: Node, pool: Node[]) {
-        if (!node.isValid) return;
-        Tween.stopAllByTarget(node);
-        const opacity = node.getComponent(UIOpacity);
-        if (opacity) {
-            Tween.stopAllByTarget(opacity);
-            opacity.opacity = 255;
-        }
-        node.active = false;
-        node.setPosition(0, 0, 0);
-        node.setScale(1, 1, 1);
-        node.angle = 0;
-        pool.push(node);
+        recycleNodeToPool(node, pool);
     }
 
     private getVfxDuration(baseSeconds: number): number {
@@ -9174,16 +8592,13 @@ export class GamePrototype extends Component {
 
     private clearEffectPools() {
         this.clearSkillVfxNodes();
-        for (const pool of [this.projectilePool, this.damageTextPool, this.footDustPool]) {
-            for (const node of pool) {
-                if (!node.isValid) continue;
-                Tween.stopAllByTarget(node);
-                const opacity = node.getComponent(UIOpacity);
-                if (opacity) Tween.stopAllByTarget(opacity);
-                node.destroy();
-            }
-            pool.length = 0;
-        }
+        clearNodePools([
+            this.projectilePool,
+            this.damageTextPool,
+            this.footDustPool,
+            this.gfxEffectPool,
+            this.floatingTextPool
+        ]);
     }
 
     private createNode(parent: Node, name: string, x = 0, y = 0): Node {
