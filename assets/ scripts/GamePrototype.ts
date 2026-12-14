@@ -101,6 +101,25 @@ import {
     openCampModalView,
     refreshCampModalUI
 } from './game/ui_camp';
+import {
+    type MainMenuUIHandles,
+    type MainMenuContext,
+    createEmptyMainMenuUIHandles,
+    buildMainMenuScene,
+    getNextMenuUnlockHint,
+    refreshMainMenuUIView
+} from './game/ui_menu';
+import {
+    createUnitAnimState,
+    setUnitAnimMoving,
+    resetUnitWalkAnimState,
+    suppressUnitWalkPoseState,
+    triggerUnitAttackAnim,
+    triggerUnitHitAnim,
+    spawnUnitFootDust,
+    stepFootDustParticles,
+    stepUnitAnim
+} from './game/unit_anim';
 const { ccclass, property } = _decorator;
 
 @ccclass('GamePrototype')
@@ -460,26 +479,11 @@ export class GamePrototype extends Component {
     private uiTimer = 0;
     private gameRoot: Node | null = null;
     private viewportBackdropNode: Node | null = null;
-    private menuPowerLabel: Label | null = null;
-    private menuGoldLabel: Label | null = null;
-    private menuAdNoticeLabel: Label | null = null;
+    private menuHandles: MainMenuUIHandles = createEmptyMainMenuUIHandles();
     private adToastNode: Node | null = null;
     private adToastBg: Graphics | null = null;
     private adToastLabel: Label | null = null;
     private adToastOpacity: UIOpacity | null = null;
-    private menuAdGoldRemainingLabel: Label | null = null;
-    private menuAdGoldButton: UIButtonHandle | null = null;
-    private menuTitleNode: Node | null = null;
-    private menuStageLabel: Label | null = null;
-    private menuStageHintLabel: Label | null = null;
-    private menuNextUnlockLabel: Label | null = null;
-    private menuHeroSprite: Sprite | null = null;
-    private menuWeaponLabel: Label | null = null;
-    private menuCampRedDot: Node | null = null;
-    private menuSignInRedDot: Node | null = null;
-    private menuDailyTaskRedDot: Node | null = null;
-    private menuStartButton: UIButtonHandle | null = null;
-    private menuEndlessButton: UIButtonHandle | null = null;
     private menuPulseTime = 0;
     private modalNode: Node | null = null;
     private modalStack: { type: ModalType; node: Node }[] = [];
@@ -494,7 +498,6 @@ export class GamePrototype extends Component {
     private sidebarSupported = false;
     private enteredFromHomepageSidebarDate: string | null = null;
     private sidebarEntryButton: UIButtonHandle | null = null;
-    private menuSidebarButton: UIButtonHandle | null = null;
     private sidebarRewardActionButton: UIButtonHandle | null = null;
     private sidebarRewardActionLabel: Label | null = null;
     private sidebarRewardStatusLabel: Label | null = null;
@@ -993,13 +996,13 @@ export class GamePrototype extends Component {
                 topWidget.top = adjustedTopInset / scale;
                 topWidget.updateAlignment();
             }
-            if (this.sceneMode === 'menu' && this.menuTitleNode?.isValid && this.topHudLayoutNode?.isValid) {
+            if (this.sceneMode === 'menu' && this.menuHandles.titleNode?.isValid && this.topHudLayoutNode?.isValid) {
                 const topHalfH = (this.topHudLayoutNode.getComponent(UITransform)?.height ?? 76) * 0.5;
-                const titleHalfH = (this.menuTitleNode.getComponent(UITransform)?.height ?? 92) * 0.5;
+                const titleHalfH = (this.menuHandles.titleNode.getComponent(UITransform)?.height ?? 92) * 0.5;
                 const topBottomY = this.topHudLayoutNode.position.y - topHalfH;
                 const maxTitleCenterY = topBottomY - 24 - titleHalfH;
-                if (this.menuTitleNode.position.y > maxTitleCenterY) {
-                    this.menuTitleNode.setPosition(0, maxTitleCenterY, 0);
+                if (this.menuHandles.titleNode.position.y > maxTitleCenterY) {
+                    this.menuHandles.titleNode.setPosition(0, maxTitleCenterY, 0);
                 }
             }
             const bottomWidget = this.bottomDockLayoutNode?.getComponent(Widget);
@@ -1121,8 +1124,8 @@ export class GamePrototype extends Component {
             // 战斗画面保持战场清爽，仅在主界面展示侧边栏好礼入口
             this.sidebarEntryButton.node.active = false;
         }
-        if (this.menuSidebarButton?.node.isValid) {
-            this.menuSidebarButton.node.active = this.sidebarSupported;
+        if (this.menuHandles.sidebarButton?.node.isValid) {
+            this.menuHandles.sidebarButton.node.active = this.sidebarSupported;
         }
     }
 
@@ -1328,6 +1331,52 @@ export class GamePrototype extends Component {
         }
     }
 
+    private getMainMenuContext(): MainMenuContext {
+        return {
+            host: this.getModalHost(),
+            save: this.save,
+            currentStage: this.currentStage,
+            currentWeapon: this.weapon,
+            sidebarSupported: this.sidebarSupported,
+            isRewardedVideoAdShowing: this.isRewardedVideoAdShowing,
+            menuBgSprite: this.menuBgSprite,
+            bgSprite: this.bgSprite,
+            btnPrimaryGoldSprite: this.btnPrimaryGoldSprite,
+            btnSecondarySlateSprite: this.btnSecondarySlateSprite,
+            stageNames: this.STAGE_NAMES,
+            soldierConfig: this.SOLDIER_CONFIG,
+            soldierUnlockStage: this.SOLDIER_UNLOCK_STAGE,
+            skillNames: this.SKILL_NAMES,
+            skillUnlockStage: this.SKILL_UNLOCK_STAGE,
+            handles: this.menuHandles,
+            drawRewardVideoIcon: (p, x, y, s) => this.drawRewardVideoIcon(p, x, y, s),
+            createRedDot: (p, n, x, y) => this.createRedDot(p, n, x, y),
+            getHeroFrame: () => this.getHeroFrame(),
+            getCleanUnitFrame: (frame) => this.getCleanUnitFrame(frame),
+            getUpgradeLevel: (type) => this.getUpgradeLevel(type),
+            getUpgradeMaxLevel: (type) => this.getUpgradeMaxLevel(type),
+            getUpgradeCost: (type) => this.getUpgradeCost(type),
+            isSoldierUnlocked: (type) => this.isSoldierUnlocked(type),
+            isSkillUnlocked: (skill) => this.isSkillUnlocked(skill),
+            getLocalDateString: () => this.getLocalDateString(),
+            hasClaimableDailyTaskReward: () => this.hasClaimableDailyTaskReward(),
+            resetDailyTasksIfNeeded: () => this.resetDailyTasksIfNeeded(),
+            resetDailyAdGoldIfNeeded: () => this.resetDailyAdGoldIfNeeded(),
+            savePersistentData: () => this.savePersistentData(),
+            onClaimDailyAdGold: () => this.claimDailyAdGold(),
+            onOpenSettings: () => this.openSettingsModal(),
+            onOpenSignIn: () => this.openSignInModal(),
+            onOpenSidebarReward: () => this.openSidebarRewardModal(),
+            onOpenGallery: () => this.openGallery(),
+            onOpenStageSelect: () => this.openStageSelect(),
+            onChangeStage: (dir) => this.changeMenuStage(dir),
+            onStartEndless: () => this.startEndless(),
+            onStartCampaign: (stage) => this.startCampaign(stage),
+            onOpenCamp: () => this.openCamp(),
+            onOpenDailyTasks: () => this.openDailyTasksModal()
+        };
+    }
+
     private initMainMenu() {
         this.unscheduleAllCallbacks();
         this.clearEffectPools();
@@ -1367,20 +1416,7 @@ export class GamePrototype extends Component {
         this.soldierButtons = {};
         this.topHudLayoutNode = null;
         this.bottomDockLayoutNode = null;
-        this.menuPowerLabel = null;
-        this.menuGoldLabel = null;
-        this.menuTitleNode = null;
-        this.menuStageLabel = null;
-        this.menuStageHintLabel = null;
-        this.menuNextUnlockLabel = null;
-        this.menuHeroSprite = null;
-        this.menuWeaponLabel = null;
-        this.menuCampRedDot = null;
-        this.menuSignInRedDot = null;
-        this.menuDailyTaskRedDot = null;
-        this.menuSidebarButton = null;
-        this.menuStartButton = null;
-        this.menuEndlessButton = null;
+        this.menuHandles = createEmptyMainMenuUIHandles();
         this.menuPulseTime = 0;
 
         const gameRoot = new Node('GameRoot');
@@ -1389,370 +1425,9 @@ export class GamePrototype extends Component {
         this.applyGameRootViewportMask(gameRoot);
         this.node.addChild(gameRoot);
 
-        // 1. 全屏背景与深色暗角遮罩（无多余色块/方框杂物）
-        const background = this.createNode(gameRoot, 'MainMenuBackground');
-        background.addComponent(UITransform).setContentSize(720, 1280);
-        const bgFallback = background.addComponent(Graphics);
-        bgFallback.fillColor = new Color(16, 14, 13, 255);
-        bgFallback.rect(-360, -640, 720, 1280);
-        bgFallback.fill();
-
-        const bgFrame = this.menuBgSprite || this.bgSprite;
-        if (bgFrame) {
-            const imageNode = this.createNode(background, 'BackgroundImage');
-            imageNode.addComponent(UITransform).setContentSize(720, 1280);
-            const sprite = imageNode.addComponent(Sprite);
-            sprite.sizeMode = Sprite.SizeMode.CUSTOM;
-            sprite.spriteFrame = bgFrame;
-            // 微调为暖黄昏琥珀色调，呼应战斗场景的黄昏光线，缩小视觉落差
-            sprite.color = new Color(246, 206, 168, 255);
-        }
-
-        const vignette = this.createNode(background, 'MenuVignetteOverlay');
-        vignette.addComponent(UITransform).setContentSize(720, 1280);
-        const vg = vignette.addComponent(Graphics);
-        // 暖色黄昏天际与英雄背后火光光晕，衔接战场暖色调
-        vg.fillColor = new Color(255, 166, 72, 26);
-        vg.circle(0, 120, 290);
-        vg.fill();
-        vg.fillColor = new Color(245, 132, 48, 34);
-        vg.circle(0, 110, 190);
-        vg.fill();
-        vg.fillColor = new Color(235, 148, 68, 22);
-        vg.rect(-360, -140, 720, 420);
-        vg.fill();
-        // 顶部暗角（提升顶部信息条与标题可读性）
-        vg.fillColor = new Color(18, 12, 10, 165);
-        vg.rect(-360, 390, 720, 250);
-        vg.fill();
-        vg.fillColor = new Color(18, 12, 10, 88);
-        vg.rect(-360, 290, 720, 100);
-        vg.fill();
-        // 底部暗角（衬托关卡卡片、主按钮与底部导航栏）
-        vg.fillColor = new Color(16, 11, 9, 188);
-        vg.rect(-360, -640, 720, 420);
-        vg.fill();
-        vg.fillColor = new Color(16, 11, 9, 92);
-        vg.rect(-360, -220, 720, 140);
-        vg.fill();
-        // 左右边缘轻量暗角
-        vg.fillColor = new Color(14, 10, 8, 82);
-        vg.rect(-360, -640, 64, 1280);
-        vg.rect(296, -640, 64, 1280);
-        vg.fill();
-        // 中央英雄脚下地面投影，增强立体感
-        vg.fillColor = new Color(10, 7, 5, 160);
-        vg.ellipse(0, -18, 132, 24);
-        vg.fill();
-
-        // 轻量暖色火星粒子缓慢飘浮，营造战火黄昏氛围
-        const emberSpecs = [
-            { x: -210, y: -40, r: 3.5, dy: 240, dur: 4.2, delay: 0.0 },
-            { x: -115, y: 20, r: 2.5, dy: 210, dur: 3.8, delay: 0.9 },
-            { x: 135, y: -20, r: 3.0, dy: 230, dur: 4.5, delay: 0.4 },
-            { x: 225, y: 30, r: 2.5, dy: 190, dur: 3.6, delay: 1.5 },
-            { x: -45, y: 60, r: 2.2, dy: 180, dur: 3.4, delay: 2.1 },
-            { x: 65, y: -60, r: 3.2, dy: 250, dur: 4.8, delay: 1.1 }
-        ];
-        for (let i = 0; i < emberSpecs.length; i++) {
-            const spec = emberSpecs[i];
-            const ember = this.createNode(background, `MenuEmber${i}`, spec.x, spec.y);
-            const eg = ember.addComponent(Graphics);
-            eg.fillColor = i % 2 === 0 ? new Color(255, 196, 98, 210) : new Color(255, 138, 64, 190);
-            eg.circle(0, 0, spec.r);
-            eg.fill();
-            const op = ember.addComponent(UIOpacity);
-            op.opacity = 0;
-            const driftX = (i % 2 === 0 ? 1 : -1) * 18;
-            tween(ember)
-                .delay(spec.delay)
-                .repeatForever(
-                    tween()
-                        .call(() => ember.setPosition(spec.x, spec.y))
-                        .to(spec.dur, { position: new Vec3(spec.x + driftX, spec.y + spec.dy, 0) })
-                )
-                .start();
-            tween(op)
-                .delay(spec.delay)
-                .repeatForever(
-                    tween()
-                        .call(() => { op.opacity = 185; })
-                        .to(spec.dur, { opacity: 0 })
-                )
-                .start();
-        }
-
-        // 2. 顶部栏（避让 95px 抖音胶囊区：top = 100）
-        const topLayout = this.createNode(gameRoot, 'MenuTopBarLayout');
-        topLayout.addComponent(UITransform).setContentSize(720, 76);
-        const topWidget = topLayout.addComponent(Widget);
-        topWidget.isAlignTop = true;
-        topWidget.top = 100;
-        topWidget.isAlignHorizontalCenter = true;
-        this.topHudLayoutNode = topLayout;
-        this.menuAdNoticeLabel = this.createLabel(gameRoot, '', 0, 445, 15, THEME.GOLD_AMBER);
-        this.menuAdNoticeLabel.node.getComponent(UITransform)!.setContentSize(620, 28);
-        this.menuAdNoticeLabel.enableWrapText = false;
-
-        const powerPanel = this.createPanel(
-            topLayout, 'MenuPowerPanel', -194, 0, 284, 76, false, false, null
-        );
-        this.menuPowerLabel = this.createLabel(powerPanel, '', 0, 15, 17, THEME.HIGHLIGHT_GOLD);
-        this.menuPowerLabel.node.getComponent(UITransform)!.setContentSize(256, 28);
-        this.menuPowerLabel.enableWrapText = false;
-        this.menuPowerLabel.overflow = Label.Overflow.SHRINK;
-        this.menuGoldLabel = this.createLabel(powerPanel, '', 0, -15, 16, THEME.GOLD_AMBER);
-        this.menuGoldLabel.node.getComponent(UITransform)!.setContentSize(256, 26);
-        this.menuGoldLabel.enableWrapText = false;
-        this.menuGoldLabel.overflow = Label.Overflow.SHRINK;
-        this.menuAdGoldButton = this.createStyledButton(
-            topLayout, 'MenuAdGoldButton', 42, 0, 156, 76,
-            () => this.claimDailyAdGold(), THEME.GOLD_AMBER, 84, 'primaryGold'
-        );
-        this.drawRewardVideoIcon(this.menuAdGoldButton.node, -44, 0, 0.86);
-        const adGoldTitle = this.createLabel(this.menuAdGoldButton.node, '+100金币', 18, 12, 16, THEME.HIGHLIGHT_GOLD, 2);
-        adGoldTitle.isBold = true;
-        adGoldTitle.node.getComponent(UITransform)!.setContentSize(96, 24);
-        adGoldTitle.enableWrapText = false;
-        this.menuAdGoldRemainingLabel = this.createLabel(
-            this.menuAdGoldButton.node,
-            `看广告 ${DAILY_AD_GOLD_LIMIT - this.save.dailyAdGoldCount}/5`,
-            18,
-            -14,
-            13,
-            THEME.TEXT_WARM_WHITE,
-            2
-        );
-        this.menuAdGoldRemainingLabel.node.getComponent(UITransform)!.setContentSize(96, 20);
-        this.menuAdGoldRemainingLabel.enableWrapText = false;
-
-        const settings = this.createStyledButton(
-            topLayout, 'MenuSettings', 274, 0, 120, 76,
-            () => this.openSettingsModal(),
-            THEME.BORDER_GOLD,
-            84,
-            'secondarySlate',
-            this.btnSecondarySlateSprite
-        );
-        this.createLabel(settings.node, '设置', 0, 0, 18, THEME.TEXT_WARM_WHITE);
-
-        // 3. 独立安全区主标题与副标题（完全分离于顶部栏下方）
-        const titleArea = this.createNode(gameRoot, 'MenuTitleArea', 0, 384);
-        titleArea.addComponent(UITransform).setContentSize(640, 92);
-        this.menuTitleNode = titleArea;
-
-        const title = this.createLabel(titleArea, '我的圆桌军团', 0, 20, 44, THEME.HIGHLIGHT_GOLD, 3);
-        title.isBold = true;
-        title.node.getComponent(UITransform)!.setContentSize(620, 58);
-
-        const titleDivider = this.createNode(titleArea, 'MenuTitleDivider', 0, -12);
-        titleDivider.addComponent(UITransform).setContentSize(300, 4);
-        const divG = titleDivider.addComponent(Graphics);
-        divG.strokeColor = new Color(245, 208, 118, 170);
-        divG.lineWidth = 2;
-        divG.moveTo(-140, 0);
-        divG.lineTo(140, 0);
-        divG.stroke();
-        divG.fillColor = THEME.HIGHLIGHT_GOLD;
-        divG.circle(0, 0, 3);
-        divG.fill();
-
-        const subtitle = this.createLabel(titleArea, '集结圆桌骑士，守卫圣盔谷', 0, -32, 18, THEME.TEXT_WARM_WHITE, 2);
-        subtitle.node.getComponent(UITransform)!.setContentSize(560, 30);
-
-        // 4. 中央英雄立绘 + 两侧辅助入口 + 脚下武器徽章
-        const heroNode = this.createNode(gameRoot, 'MenuHero', 0, 132);
-        heroNode.addComponent(UITransform).setContentSize(270, 310);
-        const heroFrame = this.getHeroFrame();
-        if (heroFrame) {
-            this.menuHeroSprite = heroNode.addComponent(Sprite);
-            this.menuHeroSprite.sizeMode = Sprite.SizeMode.CUSTOM;
-            this.menuHeroSprite.spriteFrame = this.getCleanUnitFrame(heroFrame);
-        } else {
-            const heroGraphics = heroNode.addComponent(Graphics);
-            heroGraphics.fillColor = new Color(55, 148, 88);
-            heroGraphics.circle(0, 10, 52);
-            heroGraphics.fill();
-            heroGraphics.fillColor = new Color(226, 190, 146);
-            heroGraphics.circle(0, 68, 28);
-            heroGraphics.fill();
-            heroGraphics.strokeColor = THEME.GOLD_AMBER;
-            heroGraphics.lineWidth = 8;
-            heroGraphics.moveTo(48, 4);
-            heroGraphics.lineTo(106, 82);
-            heroGraphics.stroke();
-        }
-
-        const daily = this.createStyledButton(
-            gameRoot, 'MenuDailyBenefits', -274, 158, 116, 92,
-            () => this.openSignInModal(),
-            THEME.GOLD_AMBER,
-            84,
-            'secondarySlate',
-            this.btnSecondarySlateSprite
-        );
-        this.createLabel(daily.node, '七日签到', 0, 0, 16, THEME.TEXT_WARM_WHITE);
-        this.menuSignInRedDot = this.createRedDot(daily.node, 'SignInAvailableDot', 44, 32);
-
-        this.menuSidebarButton = this.createStyledButton(
-            gameRoot, 'MenuSidebarReward', -274, 48, 124, 92,
-            () => this.openSidebarRewardModal(),
-            THEME.GOLD_AMBER,
-            84,
-            'secondarySlate',
-            this.btnSecondarySlateSprite
-        );
-        this.createLabel(this.menuSidebarButton.node, '侧边栏好礼', 0, 0, 15, THEME.TEXT_WARM_WHITE);
-        this.menuSidebarButton.node.active = this.sidebarSupported;
-
-        const gallery = this.createStyledButton(
-            gameRoot, 'MenuGallery', 274, 158, 124, 92,
-            () => this.openGallery(),
-            THEME.SILVER_BLUE,
-            84,
-            'secondarySlate',
-            this.btnSecondarySlateSprite
-        );
-        this.createLabel(gallery.node, '图鉴\n兵种 / 技能', 0, 0, 15, THEME.TEXT_WARM_WHITE);
-
-        const weaponBadge = this.createNode(gameRoot, 'MenuWeaponBadge', 0, -52);
-        weaponBadge.addComponent(UITransform).setContentSize(252, 42);
-        const wbg = weaponBadge.addComponent(Graphics);
-        wbg.fillColor = new Color(20, 16, 14, 228);
-        wbg.roundRect(-126, -21, 252, 42, 18);
-        wbg.fill();
-        wbg.strokeColor = THEME.BORDER_GOLD;
-        wbg.lineWidth = 2;
-        wbg.roundRect(-126, -21, 252, 42, 18);
-        wbg.stroke();
-        this.menuWeaponLabel = this.createLabel(
-            weaponBadge,
-            this.weapon === 'blade' ? '烈焰大刀 · 已装备' : '散弹枪 · 已装备',
-            0,
-            0,
-            16,
-            THEME.GOLD_AMBER,
-            2
-        );
-        this.menuWeaponLabel.node.getComponent(UITransform)!.setContentSize(230, 32);
-
-        // 5. 关卡选择区（切关箭头位于卡片外部两侧，与全界面石板金边质感保持一致）
-        const stageCard = this.createStyledButton(
-            gameRoot, 'MenuStageCard', 0, -166, 468, 172,
-            () => this.openStageSelect(),
-            THEME.BORDER_GOLD,
-            84,
-            'secondarySlate',
-            this.btnSecondarySlateSprite
-        );
-        this.menuStageLabel = this.createLabel(stageCard.node, '', 0, 26, 24, THEME.HIGHLIGHT_GOLD, 2);
-        this.menuStageLabel.node.getComponent(UITransform)!.setContentSize(390, 34);
-        this.menuStageHintLabel = this.createLabel(stageCard.node, '点击查看全部已解锁关卡', 0, -4, 15, THEME.TEXT_WARM_GRAY, 2);
-        this.menuStageHintLabel.node.getComponent(UITransform)!.setContentSize(390, 24);
-        this.menuNextUnlockLabel = this.createLabel(stageCard.node, '', 0, -30, 14, THEME.GOLD_AMBER, 2);
-        this.menuNextUnlockLabel.node.getComponent(UITransform)!.setContentSize(390, 24);
-
-        const previousStage = this.createStyledButton(
-            gameRoot, 'MenuPreviousStage', -292, -166, 84, 84,
-            () => this.changeMenuStage(-1),
-            THEME.SILVER_BLUE,
-            84,
-            'secondarySlate',
-            undefined,
-            'btn_square_icon'
-        );
-        this.createLabel(previousStage.node, '‹', 0, 2, 40, THEME.HIGHLIGHT_GOLD, 2);
-
-        const nextStage = this.createStyledButton(
-            gameRoot, 'MenuNextStage', 292, -166, 84, 84,
-            () => this.changeMenuStage(1),
-            THEME.SILVER_BLUE,
-            84,
-            'secondarySlate',
-            undefined,
-            'btn_square_icon'
-        );
-        this.createLabel(nextStage.node, '›', 0, 2, 40, THEME.HIGHLIGHT_GOLD, 2);
-
-        // 6. 主次行动按钮区（明确区分主行动与次级挑战）
-        const endlessUnlocked = this.save.maxCompletedStage >= 30;
-        if (endlessUnlocked) {
-            this.menuEndlessButton = this.createStyledButton(
-                gameRoot, 'MenuEndlessShortcut', 0, -290, 340, 60,
-                () => this.startEndless(),
-                THEME.GOLD_AMBER,
-                84,
-                'secondarySlate',
-                this.btnSecondarySlateSprite
-            );
-            this.createLabel(this.menuEndlessButton.node, '极限模式 · 快速挑战', 0, 0, 17, THEME.HIGHLIGHT_GOLD, 2);
-        }
-
-        const startBtnY = endlessUnlocked ? -398 : -358;
-        const startBtnH = endlessUnlocked ? 98 : 100;
-        this.menuStartButton = this.createStyledButton(
-            gameRoot, 'MenuStartBattle', 0, startBtnY, 436, startBtnH,
-            () => this.startCampaign(this.currentStage),
-            THEME.ALLY_GREEN,
-            84,
-            'primaryGold',
-            this.btnPrimaryGoldSprite
-        );
-        const startLabel = this.createLabel(this.menuStartButton.node, '开始战斗', 0, 0, 28, THEME.TEXT_WARM_WHITE, 3);
-        startLabel.isBold = true;
-
-        // 7. 底部 3 个导航按钮（底部安全边距 >= 35px，红点固定右上角安全边距内）
-        const bottomLayout = this.createNode(gameRoot, 'MenuBottomNavigation');
-        bottomLayout.addComponent(UITransform).setContentSize(720, 118);
-        const bottomWidget = bottomLayout.addComponent(Widget);
-        bottomWidget.isAlignBottom = true;
-        bottomWidget.bottom = 35;
-        bottomWidget.isAlignHorizontalCenter = true;
-        this.bottomDockLayoutNode = bottomLayout;
-
-        this.createPanel(bottomLayout, 'MenuBottomPanel', 0, 0, 688, 108, true, false);
-
-        const camp = this.createStyledButton(
-            bottomLayout, 'MenuCamp', -222, 0, 204, 84,
-            () => this.openCamp(),
-            THEME.BORDER_GOLD,
-            84,
-            'secondarySlate',
-            this.btnSecondarySlateSprite
-        );
-        this.createLabel(camp.node, '营地 / 武器库', 0, 0, 17, THEME.TEXT_WARM_WHITE);
-        this.menuCampRedDot = this.createNode(camp.node, 'UpgradeAvailableDot', 86, 28);
-        const dot = this.menuCampRedDot.addComponent(Graphics);
-        dot.fillColor = THEME.ENEMY_RED;
-        dot.circle(0, 0, 8);
-        dot.fill();
-        dot.strokeColor = THEME.HIGHLIGHT_GOLD;
-        dot.lineWidth = 2;
-        dot.circle(0, 0, 8);
-        dot.stroke();
-
-        const stageNav = this.createStyledButton(
-            bottomLayout, 'MenuStageSelect', 0, 0, 204, 84,
-            () => this.openStageSelect(),
-            THEME.SILVER_BLUE,
-            84,
-            'secondarySlate',
-            this.btnSecondarySlateSprite
-        );
-        this.createLabel(stageNav.node, '选关 / 极限', 0, 0, 17, THEME.TEXT_WARM_WHITE);
-
-        const activity = this.createStyledButton(
-            bottomLayout, 'MenuActivity', 222, 0, 204, 84,
-            () => this.openDailyTasksModal(),
-            THEME.BORDER_GOLD,
-            84,
-            'secondarySlate',
-            this.btnSecondarySlateSprite
-        );
-        this.createLabel(activity.node, '每日活动', 0, 0, 17, THEME.TEXT_WARM_WHITE);
-        this.menuDailyTaskRedDot = this.createRedDot(activity.node, 'DailyTaskClaimableDot', 88, 30);
-
-        this.setLayerRecursively(gameRoot);
+        buildMainMenuScene(gameRoot, this.getMainMenuContext());
+        this.topHudLayoutNode = this.menuHandles.topHudLayoutNode;
+        this.bottomDockLayoutNode = this.menuHandles.bottomDockLayoutNode;
         this.refreshMainMenuUI();
         this.applyViewportFit();
     }
@@ -1766,97 +1441,22 @@ export class GamePrototype extends Component {
     }
 
     private refreshMainMenuUI() {
-        const dailyTasksReset = this.resetDailyTasksIfNeeded();
-        const dailyAdGoldReset = this.resetDailyAdGoldIfNeeded();
-        if (dailyTasksReset || dailyAdGoldReset) this.savePersistentData();
-        if (this.menuPowerLabel) {
-            const power = 100 +
-                this.save.healthLevel * 22 +
-                this.save.attackLevel * 18 +
-                this.save.weaponLevel * 14 +
-                this.save.skillPowerLevel * 12 +
-                (this.save.bladeUnlocked ? 50 : 0);
-            this.menuPowerLabel.string = `军团战力估值  ${power}`;
-        }
-        if (this.menuGoldLabel) this.menuGoldLabel.string = `局外金币  ${this.save.gold}`;
-        if (this.menuAdGoldRemainingLabel) {
-            const remaining = Math.max(0, DAILY_AD_GOLD_LIMIT - this.save.dailyAdGoldCount);
-            this.menuAdGoldRemainingLabel.string = remaining > 0 ? `看广告 ${remaining}/5` : '今日已满';
-        }
-        if (this.menuAdGoldButton) {
-            const canClaim = this.save.dailyAdGoldCount < DAILY_AD_GOLD_LIMIT && !this.isRewardedVideoAdShowing;
-            this.setButtonState(
-                this.menuAdGoldButton,
-                canClaim ? 'available' : 'disabled'
-            );
-            Tween.stopAllByTarget(this.menuAdGoldButton.node);
-            if (canClaim) {
-                tween(this.menuAdGoldButton.node)
-                    .to(0.75, { scale: new Vec3(1.03, 1.03, 1) })
-                    .to(0.75, { scale: new Vec3(1, 1, 1) })
-                    .union()
-                    .repeatForever()
-                    .start();
-            } else {
-                this.menuAdGoldButton.node.setScale(1, 1, 1);
-            }
-        }
-        if (this.menuStageLabel) {
-            this.menuStageLabel.string = `第 ${this.currentStage} 关 · ${this.STAGE_NAMES[this.currentStage - 1]}`;
-        }
-        if (this.menuStageHintLabel) {
-            this.menuStageHintLabel.string = `已解锁 1 – ${Math.min(30, this.save.maxCompletedStage + 1)} 关 · 点击选择关卡`;
-        }
-        if (this.menuNextUnlockLabel) this.menuNextUnlockLabel.string = this.getNextUnlockHint();
-        if (this.menuHeroSprite) {
-            const frame = this.getHeroFrame();
-            this.menuHeroSprite.spriteFrame = frame ? this.getCleanUnitFrame(frame) : null;
-        }
-        if (this.menuWeaponLabel) {
-            this.menuWeaponLabel.string = this.weapon === 'blade' ? '烈焰大刀 · 已装备' : '散弹枪 · 已装备';
-        }
-        if (this.menuCampRedDot) {
-            const bladeAffordable = !this.save.bladeUnlocked && this.save.gold >= 500;
-            const upgradeAffordable = (['health', 'attack', 'weapon', 'skill'] as PermanentUpgrade[]).some(
-                (type) => this.getUpgradeLevel(type) < this.getUpgradeMaxLevel(type) && this.save.gold >= this.getUpgradeCost(type)
-            );
-            this.menuCampRedDot.active = bladeAffordable || upgradeAffordable;
-        }
-        if (this.menuSignInRedDot) {
-            this.menuSignInRedDot.active = this.save.signInDays < SIGN_IN_REWARDS.length &&
-                this.save.lastSignInDate !== this.getLocalDateString();
-        }
-        if (this.menuDailyTaskRedDot) this.menuDailyTaskRedDot.active = this.hasClaimableDailyTaskReward();
+        refreshMainMenuUIView(this.getMainMenuContext());
     }
 
     private getNextUnlockHint(): string {
-        const upcoming: { stage: number; name: string }[] = [];
-        for (const type of Object.keys(this.SOLDIER_UNLOCK_STAGE) as SoldierType[]) {
-            if (!this.isSoldierUnlocked(type)) {
-                upcoming.push({ stage: this.SOLDIER_UNLOCK_STAGE[type], name: this.SOLDIER_CONFIG[type].name });
-            }
-        }
-        for (const skill of Object.keys(this.SKILL_UNLOCK_STAGE) as SkillType[]) {
-            const stage = this.SKILL_UNLOCK_STAGE[skill];
-            if (stage !== undefined && stage > 0 && !this.isSkillUnlocked(skill)) {
-                upcoming.push({ stage, name: this.SKILL_NAMES[skill] });
-            }
-        }
-        if (upcoming.length === 0) return '下一解锁：全兵种与技能已解锁';
-        const nextStage = Math.min(...upcoming.map((unlock) => unlock.stage));
-        const names = upcoming.filter((unlock) => unlock.stage === nextStage).map((unlock) => unlock.name);
-        return `下一解锁：通关第 ${nextStage} 关解锁 ${names.join(' / ')}`;
+        return getNextMenuUnlockHint(this.getMainMenuContext());
     }
 
     private updateMainMenu(dt: number) {
-        if (!this.menuStartButton?.node.isValid) return;
+        if (!this.menuHandles.startButton?.node.isValid) return;
         if (this.resetDailyAdGoldIfNeeded()) {
             this.savePersistentData();
             this.refreshMainMenuUI();
         }
         this.menuPulseTime += dt;
         const scale = 1 + Math.sin(this.menuPulseTime * 2.8) * 0.018;
-        this.menuStartButton.node.setScale(scale, scale, 1);
+        this.menuHandles.startButton.node.setScale(scale, scale, 1);
     }
 
     private initGame() {
@@ -1936,9 +1536,7 @@ export class GamePrototype extends Component {
         this.campHandles = createEmptyCampUIHandles();
         this.weaponIconNode = null;
         this.skillIconNodes = [];
-        this.menuPowerLabel = null;
-        this.menuGoldLabel = null;
-        this.menuAdNoticeLabel = null;
+        this.menuHandles = createEmptyMainMenuUIHandles();
         this.adToastNode = null;
         this.adToastBg = null;
         this.adToastLabel = null;
@@ -1946,19 +1544,6 @@ export class GamePrototype extends Component {
         this.alertToastNode = null;
         this.alertToastBg = null;
         this.alertToastOpacity = null;
-        this.menuAdGoldRemainingLabel = null;
-        this.menuAdGoldButton = null;
-        this.menuStageLabel = null;
-        this.menuStageHintLabel = null;
-        this.menuNextUnlockLabel = null;
-        this.menuHeroSprite = null;
-        this.menuWeaponLabel = null;
-        this.menuCampRedDot = null;
-        this.menuSignInRedDot = null;
-        this.menuDailyTaskRedDot = null;
-        this.menuSidebarButton = null;
-        this.menuStartButton = null;
-        this.menuEndlessButton = null;
         this.topHudLayoutNode = null;
         this.bottomDockLayoutNode = null;
         this.gateHpLabel = null;
@@ -5919,80 +5504,33 @@ export class GamePrototype extends Component {
         walkProfile: WalkAnimProfile,
         dustOffsetY: number
     ): UnitAnimState {
-        const flash = this.createNode(body, 'HitFlash', 0, 0);
-        const fg = flash.addComponent(Graphics);
-        fg.fillColor = new Color(255, 224, 195, 130);
-        fg.circle(0, 0, flashRadius);
-        fg.fill();
-        fg.strokeColor = new Color(255, 245, 220, 215);
-        fg.lineWidth = 2.5;
-        fg.circle(0, 0, flashRadius);
-        fg.stroke();
-        flash.active = false;
-        return {
-            attackTimer: 0,
-            attackDuration: 0.25,
-            attackStyle: 'none',
-            attackDir: 1,
-            hitTimer: 0,
-            hitDuration: 0.1,
-            hitDir: 1,
-            hitCooldown: 0,
-            poseLockTimer: 0,
-            flashNode: flash,
+        return createUnitAnimState(
+            (p, n, px, py) => this.createNode(p, n, px, py),
+            body,
+            flashRadius,
             walkProfile,
-            isMoving: false,
-            moveDir: 1,
-            moveSpeedFactor: 1,
-            walkBlend: 0,
-            dustTimer: 0,
             dustOffsetY
-        };
+        );
     }
 
     private setUnitMoving(anim: UnitAnimState, moving: boolean, moveDir: number, speedFactor = 1) {
-        anim.isMoving = moving;
-        if (moving) {
-            anim.moveDir = moveDir >= 0 ? 1 : -1;
-            anim.moveSpeedFactor = speedFactor;
-        } else {
-            anim.walkBlend = 0;
-            anim.dustTimer = 0;
-        }
+        setUnitAnimMoving(anim, moving, moveDir, speedFactor);
     }
 
     private resetUnitWalkAnim(anim: UnitAnimState) {
-        anim.isMoving = false;
-        anim.walkBlend = 0;
-        anim.moveSpeedFactor = 1;
-        anim.poseLockTimer = 0;
-        anim.dustTimer = 0;
+        resetUnitWalkAnimState(anim);
     }
 
     private suppressUnitWalkPose(anim: UnitAnimState, duration: number) {
-        anim.poseLockTimer = Math.max(anim.poseLockTimer, duration);
-        anim.walkBlend = 0;
-        anim.dustTimer = 0;
+        suppressUnitWalkPoseState(anim, duration);
     }
 
     private triggerUnitAttack(anim: UnitAnimState, style: AttackAnimStyle, duration: number, dir: number) {
-        this.suppressUnitWalkPose(anim, duration);
-        anim.attackStyle = style;
-        anim.attackDuration = Math.max(0.08, duration);
-        anim.attackTimer = anim.attackDuration;
-        anim.attackDir = dir >= 0 ? 1 : -1;
+        triggerUnitAttackAnim(anim, style, duration, dir);
     }
 
     private triggerUnitHit(anim: UnitAnimState, knockbackDir: number, heavy = false) {
-        this.suppressUnitWalkPose(anim, heavy ? 0.13 : 0.10);
-        anim.hitDir = knockbackDir >= 0 ? 1 : -1;
-        if (anim.hitCooldown > 0) {
-            anim.hitTimer = Math.max(anim.hitTimer, 0.06);
-            return;
-        }
-        anim.hitCooldown = 0.06;
-        anim.hitDuration = heavy ? 0.13 : 0.10;
-        anim.hitTimer = anim.hitDuration;
+        triggerUnitHitAnim(anim, knockbackDir, heavy);
     }
 
     private updateAllUnitAnims(dt: number) {
@@ -6231,257 +5769,36 @@ export class GamePrototype extends Component {
     }
 
     private updateFootDust(unitNode: Node, anim: UnitAnimState, dt: number, inAction: boolean) {
-        if (!anim.isMoving || inAction) {
-            anim.dustTimer = 0;
-            return;
-        }
-
-        anim.dustTimer -= dt;
-        if (anim.dustTimer > 0) return;
-        anim.dustTimer = this.FOOT_DUST_INTERVAL / Math.max(0.7, anim.moveSpeedFactor);
-        if (!this.world?.isValid || this.footDustParticles.length >= this.MAX_FOOT_DUST_PARTICLES) return;
-
-        const node = this.acquirePooledNode(
-            this.footDustPool,
-            this.world,
-            'FootDust',
-            unitNode.position.x + (Math.random() - 0.5) * 8,
-            unitNode.position.y + anim.dustOffsetY
+        spawnUnitFootDust(
+            {
+                world: this.world,
+                footDustPool: this.footDustPool,
+                footDustParticles: this.footDustParticles,
+                footDustInterval: this.FOOT_DUST_INTERVAL,
+                maxFootDustParticles: this.MAX_FOOT_DUST_PARTICLES,
+                acquirePooledNode: (pool, parent, name, x, y) => this.acquirePooledNode(pool, parent, name, x, y)
+            },
+            unitNode,
+            anim,
+            dt,
+            inAction
         );
-        const graphics = node.getComponent(Graphics) || node.addComponent(Graphics);
-        graphics.clear();
-        graphics.fillColor = new Color(178, 153, 121, 105);
-        graphics.circle(0, 0, 2 + Math.random() * 1.5);
-        graphics.fill();
-        const opacity = node.getComponent(UIOpacity) || node.addComponent(UIOpacity);
-        opacity.opacity = 150;
-        node.setSiblingIndex(Math.max(0, unitNode.getSiblingIndex() - 1));
-        this.footDustParticles.push({
-            node,
-            age: 0,
-            lifetime: 0.34 + Math.random() * 0.12,
-            velocityX: -anim.moveDir * (3 + Math.random() * 5) + (Math.random() - 0.5) * 6,
-            velocityY: 7 + Math.random() * 9,
-            startOpacity: opacity.opacity
-        });
     }
 
     private updateFootDustParticles(dt: number) {
-        for (let i = this.footDustParticles.length - 1; i >= 0; i--) {
-            const particle = this.footDustParticles[i];
-            if (!particle.node.isValid) {
-                this.footDustParticles.splice(i, 1);
-                continue;
-            }
-
-            particle.age += dt;
-            if (particle.age >= particle.lifetime) {
-                this.recyclePooledNode(particle.node, this.footDustPool);
-                this.footDustParticles.splice(i, 1);
-                continue;
-            }
-
-            const progress = particle.age / particle.lifetime;
-            particle.node.setPosition(
-                particle.node.position.x + particle.velocityX * dt,
-                particle.node.position.y + particle.velocityY * dt,
-                0
-            );
-            const scale = 0.45 + progress * 0.75;
-            particle.node.setScale(scale, scale, 1);
-            const opacity = particle.node.getComponent(UIOpacity);
-            if (opacity) opacity.opacity = Math.round(particle.startOpacity * (1 - progress));
-        }
+        stepFootDustParticles(
+            this.footDustParticles,
+            this.footDustPool,
+            (node, pool) => this.recyclePooledNode(node, pool),
+            dt
+        );
     }
 
     private updateUnitAnim(body: Node, anim: UnitAnimState, dt: number, baseScaleX: number, baseScaleY: number) {
-        if (anim.hitCooldown > 0) anim.hitCooldown = Math.max(0, anim.hitCooldown - dt);
-        if (anim.poseLockTimer > 0) anim.poseLockTimer = Math.max(0, anim.poseLockTimer - dt);
-        const inAction = anim.attackTimer > 0 || anim.hitTimer > 0 || anim.poseLockTimer > 0;
-
-        let atkX = 0;
-        let atkY = 0;
-        let atkAngle = 0;
-        let atkSx = 1;
-        let atkSy = 1;
-
-        if (anim.attackTimer > 0) {
-            anim.attackTimer = Math.max(0, anim.attackTimer - dt);
-            const p = 1 - anim.attackTimer / Math.max(0.001, anim.attackDuration);
-            const d = anim.attackDir;
-            switch (anim.attackStyle) {
-                case 'punch': {
-                    const lunge = p < 0.38 ? p / 0.38 : Math.max(0, 1 - (p - 0.38) / 0.62);
-                    atkX = d * 16 * lunge;
-                    atkAngle = -d * 10 * lunge;
-                    atkSx = 1 + 0.12 * lunge;
-                    atkSy = 1 - 0.08 * lunge;
-                    break;
-                }
-                case 'blade': {
-                    if (p < 0.22) {
-                        const w = p / 0.22;
-                        atkX = -d * 6 * w;
-                        atkAngle = d * 12 * w;
-                    } else if (p < 0.58) {
-                        const s = (p - 0.22) / 0.36;
-                        atkX = d * (-6 + 28 * s);
-                        atkAngle = d * (12 - 30 * s);
-                        atkSx = 1 + 0.18 * s;
-                        atkSy = 1 - 0.10 * s;
-                    } else {
-                        const r = 1 - (p - 0.58) / 0.42;
-                        atkX = d * 22 * r;
-                        atkAngle = -d * 18 * r;
-                        atkSx = 1 + 0.18 * r;
-                        atkSy = 1 - 0.10 * r;
-                    }
-                    break;
-                }
-                case 'shotgun':
-                case 'bladeWave': {
-                    const recoil = p < 0.28 ? p / 0.28 : Math.max(0, 1 - (p - 0.28) / 0.72);
-                    atkX = -d * 8 * recoil;
-                    atkAngle = d * 8 * recoil;
-                    atkSx = 1 - 0.08 * recoil;
-                    atkSy = 1 + 0.08 * recoil;
-                    break;
-                }
-                case 'infantrySlash': {
-                    const lunge = p < 0.35 ? p / 0.35 : Math.max(0, 1 - (p - 0.35) / 0.65);
-                    atkX = d * 14 * lunge;
-                    atkAngle = -d * 12 * lunge;
-                    atkSx = 1 + 0.10 * lunge;
-                    break;
-                }
-                case 'spearThrust': {
-                    const thrust = p < 0.32 ? p / 0.32 : Math.max(0, 1 - (p - 0.32) / 0.68);
-                    atkX = d * 18 * thrust;
-                    atkSx = 1 + 0.16 * thrust;
-                    atkSy = 1 - 0.08 * thrust;
-                    break;
-                }
-                case 'heavySmash':
-                case 'knightCharge': {
-                    const maxPush = anim.attackStyle === 'knightCharge' ? 22 : 16;
-                    if (p < 0.26) {
-                        const w = p / 0.26;
-                        atkX = -d * 5 * w;
-                        atkAngle = d * 8 * w;
-                    } else if (p < 0.58) {
-                        const s = (p - 0.26) / 0.32;
-                        atkX = d * (-5 + (maxPush + 5) * s);
-                        atkAngle = d * (8 - 25 * s);
-                        atkSx = 1 + 0.14 * s;
-                    } else {
-                        const r = 1 - (p - 0.58) / 0.42;
-                        atkX = d * maxPush * r;
-                        atkAngle = -d * 17 * r;
-                        atkSx = 1 + 0.14 * r;
-                    }
-                    break;
-                }
-                case 'bowShot': {
-                    if (p < 0.45) {
-                        const draw = p / 0.45;
-                        atkX = -d * 6 * draw;
-                        atkAngle = d * 10 * draw;
-                        atkSx = 1 - 0.06 * draw;
-                    } else {
-                        const rel = Math.max(0, 1 - (p - 0.45) / 0.55);
-                        atkX = d * 5 * rel;
-                        atkAngle = -d * 4 * rel;
-                    }
-                    break;
-                }
-                case 'healerCast': {
-                    const wave = Math.sin(p * Math.PI);
-                    atkY = 8 * wave;
-                    atkAngle = Math.sin(p * Math.PI * 2) * 5;
-                    atkSx = 1 + 0.12 * wave;
-                    atkSy = 1 + 0.12 * wave;
-                    break;
-                }
-                case 'enemySlash':
-                case 'bossSmash': {
-                    const maxLunge = anim.attackStyle === 'bossSmash' ? 22 : 15;
-                    const maxTilt = anim.attackStyle === 'bossSmash' ? 20 : 14;
-                    if (p < 0.32) {
-                        const w = p / 0.32;
-                        atkX = -d * 6 * w;
-                        atkY = 4 * w;
-                        atkAngle = d * 10 * w;
-                    } else if (p < 0.62) {
-                        const s = (p - 0.32) / 0.30;
-                        atkX = d * (-6 + (maxLunge + 6) * s);
-                        atkY = 4 * (1 - s);
-                        atkAngle = d * (10 - (maxTilt + 10) * s);
-                        atkSx = 1 + 0.14 * s;
-                        atkSy = 1 - 0.08 * s;
-                    } else {
-                        const r = 1 - (p - 0.62) / 0.38;
-                        atkX = d * maxLunge * r;
-                        atkAngle = -d * maxTilt * r;
-                        atkSx = 1 + 0.14 * r;
-                        atkSy = 1 - 0.08 * r;
-                    }
-                    break;
-                }
-                default:
-                    break;
-            }
-            if (anim.attackTimer === 0) anim.attackStyle = 'none';
-        }
-
-        let hitX = 0;
-        let hitY = 0;
-        let hitAngle = 0;
-        let hitSx = 1;
-        let hitSy = 1;
-        const isHit = anim.hitTimer > 0;
-
-        if (isHit) {
-            anim.hitTimer = Math.max(0, anim.hitTimer - dt);
-            const hp = 1 - anim.hitTimer / Math.max(0.001, anim.hitDuration);
-            const k = Math.sin(hp * Math.PI);
-            hitX = anim.hitDir * 6 * k;
-            hitY = 2 * k;
-            hitAngle = -anim.hitDir * 10 * k;
-            hitSx = 1 - 0.09 * k;
-            hitSy = 1 + 0.08 * k;
-        }
-
-        let walkAngle = 0;
-
-        if (inAction) {
-            anim.walkBlend = 0;
-        } else {
-            if (anim.isMoving) {
-                anim.walkBlend = Math.min(1, anim.walkBlend + dt * 10);
-            } else {
-                anim.walkBlend = 0;
-            }
-            if (anim.walkBlend > 0) {
-                const prof = anim.walkProfile;
-                const dir = anim.moveDir >= 0 ? 1 : -1;
-                walkAngle = -dir * prof.leanAngle * anim.walkBlend;
-            }
-        }
-
-        const showHitFlash = anim.hitTimer > 0 && !this.save.reduceScreenShakeAndFlash;
-        if (anim.flashNode?.isValid) {
-            anim.flashNode.active = showHitFlash;
-        }
-        const sprite = body.getComponent(Sprite);
-        if (sprite) {
-            sprite.color = showHitFlash ? new Color(255, 205, 190, 255) : Color.WHITE;
-        }
-
-        body.setPosition(atkX + hitX, atkY + hitY, 0);
-        body.angle = walkAngle + atkAngle + hitAngle;
-        body.setScale(baseScaleX * atkSx * hitSx, baseScaleY * atkSy * hitSy, 1);
-        const unitNode = body.parent;
-        if (unitNode) this.updateFootDust(unitNode, anim, dt, inAction);
+        stepUnitAnim(body, anim, dt, baseScaleX, baseScaleY, {
+            reduceScreenShakeAndFlash: this.save.reduceScreenShakeAndFlash,
+            onUpdateFootDust: (unitNode, unitAnim, stepDt, inAction) => this.updateFootDust(unitNode, unitAnim, stepDt, inAction)
+        });
     }
 
     private triggerScreenShake(trauma = 0.4) {
