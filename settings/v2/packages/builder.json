@@ -29,7 +29,7 @@
             "overwriteSettings": {
               "bytedance-mini-game": {
                 "compressionType": "subpackage",
-                "isRemote": true
+                "isRemote": false
               },
               "alipay-mini-game": {
                 "isRemote": false
