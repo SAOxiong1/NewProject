@@ -61,6 +61,32 @@ import {
     recyclePooledNode as recycleNodeToPool,
     clearNodePools
 } from './game/pool';
+import {
+    ensureSlicedSpriteFrame as ensureSlicedFrame,
+    applyCustomSpriteToButton as applySpriteToButton,
+    createPanel as buildUiPanel,
+    createStyledButton as buildStyledButton,
+    setButtonState as updateUiButtonState,
+    applyDisabledTintRecursively as applyUiDisabledTint,
+    createBox as buildUiBox,
+    createLabel as buildUiLabel,
+    setLabelColor as updateUiLabelColor
+} from './game/ui_widgets';
+import {
+    soldierGlow as getSoldierGlowColor,
+    skillGlow as getSkillGlowColor,
+    drawCurrencyGlyph as paintCurrencyGlyph,
+    drawRewardVideoIcon as paintRewardVideoIcon,
+    drawIconFrame as paintIconFrame,
+    fillIconPolygon as paintIconPolygon,
+    strokeIconPath as paintIconPath,
+    drawIconStar as paintIconStar,
+    drawSoldierIcon as paintSoldierIcon,
+    drawSkillIcon as paintSkillIcon,
+    drawEmptySkillIcon as paintEmptySkillIcon,
+    drawWeaponStateIcon as paintWeaponStateIcon,
+    drawBufferedBar as paintBufferedBar
+} from './game/ui_icons';
 const { ccclass, property } = _decorator;
 
 @ccclass('GamePrototype')
@@ -673,26 +699,7 @@ export class GamePrototype extends Component {
     }
 
     private ensureSlicedSpriteFrame(frame: SpriteFrame | null | undefined): SpriteFrame | null {
-        if (!frame) return null;
-        if (
-            frame.insetTop === 0 &&
-            frame.insetBottom === 0 &&
-            frame.insetLeft === 0 &&
-            frame.insetRight === 0
-        ) {
-            const rw = frame.rect?.width || frame.originalSize?.width || 0;
-            const rh = frame.rect?.height || frame.originalSize?.height || 0;
-            if (rw > 0 && rh > 0) {
-                const base = Math.max(12, Math.min(36, Math.round(Math.min(rw, rh) * 0.16)));
-                const insetX = Math.min(base, Math.max(4, Math.floor((rw - 4) / 2)));
-                const insetY = Math.min(base, Math.max(4, Math.floor((rh - 4) / 2)));
-                frame.insetLeft = insetX;
-                frame.insetRight = insetX;
-                frame.insetTop = insetY;
-                frame.insetBottom = insetY;
-            }
-        }
-        return frame;
+        return ensureSlicedFrame(frame);
     }
 
     private resolveUiFrame(key: 'btn_battle_card' | 'btn_square_icon'): SpriteFrame | null {
@@ -746,40 +753,7 @@ export class GamePrototype extends Component {
     }
 
     private applyCustomSpriteToButton(handle: UIButtonHandle, frame: SpriteFrame) {
-        if (!handle.node || !handle.node.isValid) return;
-        this.ensureSlicedSpriteFrame(frame);
-        handle.spriteFrame = frame;
-
-        if (handle.shadowLayer && handle.shadowLayer.isValid) {
-            handle.shadowLayer.active = false;
-        }
-        if (handle.highlightLayer && handle.highlightLayer.isValid) {
-            handle.highlightLayer.active = false;
-        }
-
-        let sp = handle.bodyLayer.isValid ? handle.bodyLayer.getComponent(Sprite) : null;
-        if (!sp) {
-            const oldBody = handle.bodyLayer;
-            const siblingIndex = oldBody && oldBody.isValid ? oldBody.getSiblingIndex() : 0;
-            const newBody = this.createNode(handle.node, 'BodyLayer', 0, 0);
-            newBody.addComponent(UITransform).setContentSize(handle.width, handle.height);
-            newBody.setSiblingIndex(siblingIndex);
-            this.setLayerRecursively(newBody);
-            if (oldBody && oldBody.isValid) {
-                oldBody.destroy();
-            }
-            handle.bodyLayer = newBody;
-            sp = newBody.addComponent(Sprite);
-        }
-
-        sp.type = Sprite.Type.SLICED;
-        sp.sizeMode = Sprite.SizeMode.CUSTOM;
-        sp.spriteFrame = frame;
-        sp.color = Color.WHITE;
-
-        const prevState = handle.state ?? 'normal';
-        handle.state = undefined;
-        this.setButtonState(handle, prevState);
+        applySpriteToButton(handle, frame, this.labelBaseColors);
     }
 
     private resolveAnimFrames(manualFrames: SpriteFrame[] | undefined, key: string): SpriteFrame[] {
@@ -2491,28 +2465,7 @@ export class GamePrototype extends Component {
     }
 
     private drawCurrencyGlyph(parent: Node, x: number, y: number, currency: 'silver' | 'gold', scale = 1) {
-        const node = this.createNode(parent, currency === 'silver' ? 'SilverGlyph' : 'GoldGlyph', x, y);
-        node.setScale(scale, scale, 1);
-        const g = node.addComponent(Graphics);
-        if (currency === 'silver') {
-            g.fillColor = new Color(99, 179, 237, 50);
-            g.circle(0, 0, 12);
-            g.fill();
-            this.fillIconPolygon(g, THEME.SILVER_BLUE, [[-8, -2], [-4, 6], [4, 6], [8, -2], [5, -7], [-5, -7]]);
-            this.strokeIconPath(g, new Color(220, 245, 255), 1.4, [[-8, -2], [-4, 6], [4, 6], [8, -2], [5, -7], [-5, -7], [-8, -2]]);
-        } else {
-            g.fillColor = new Color(236, 201, 75, 50);
-            g.circle(0, 0, 12);
-            g.fill();
-            g.fillColor = THEME.GOLD_AMBER;
-            g.circle(0, 0, 8);
-            g.fill();
-            g.strokeColor = THEME.HIGHLIGHT_GOLD;
-            g.lineWidth = 1.6;
-            g.circle(0, 0, 8);
-            g.stroke();
-        }
-        return node;
+        return paintCurrencyGlyph((p, n, px, py) => this.createNode(p, n, px, py), parent, x, y, currency, scale);
     }
 
     private createUI() {
@@ -7742,145 +7695,31 @@ export class GamePrototype extends Component {
     }
 
     private soldierGlow(type: SoldierType): Color {
-        const colors: Record<SoldierType, Color> = {
-            infantry: new Color(99, 184, 232),
-            archer: new Color(69, 224, 153),
-            spearman: new Color(112, 203, 234),
-            heavy: new Color(173, 184, 202),
-            healer: new Color(132, 239, 154),
-            knight: new Color(245, 180, 77)
-        };
-        return colors[type];
+        return getSoldierGlowColor(type);
     }
 
     private skillGlow(skill: SkillType): Color {
-        const colors: Record<SkillType, Color> = {
-            shotgunBlast: new Color(255, 116, 49),
-            arrowRain: new Color(67, 220, 136),
-            iceRing: new Color(80, 190, 255),
-            kingHorn: new Color(255, 205, 72),
-            firewave: new Color(255, 99, 36),
-            inferno: new Color(255, 65, 29)
-        };
-        return colors[skill];
+        return getSkillGlowColor(skill);
     }
 
     private drawIconFrame(node: Node, glow: Color) {
-        const transform = node.getComponent(UITransform) || node.addComponent(UITransform);
-        transform.setContentSize(44, 44);
-        const g = node.getComponent(Graphics) || node.addComponent(Graphics);
-        g.clear();
-        g.fillColor = new Color(glow.r, glow.g, glow.b, 42);
-        g.roundRect(-22, -22, 44, 44, 10);
-        g.fill();
-        g.strokeColor = THEME.OUTLINE_DARK;
-        g.lineWidth = 3;
-        g.roundRect(-21, -21, 42, 42, 9);
-        g.stroke();
-        g.fillColor = THEME.PANEL_BG;
-        g.roundRect(-18, -18, 36, 36, 7);
-        g.fill();
-        g.strokeColor = THEME.BORDER_GOLD;
-        g.lineWidth = 1.6;
-        g.roundRect(-18, -18, 36, 36, 7);
-        g.stroke();
-        g.strokeColor = new Color(glow.r, glow.g, glow.b, 210);
-        g.lineWidth = 1.4;
-        g.roundRect(-15.5, -15.5, 31, 31, 5);
-        g.stroke();
-        g.strokeColor = THEME.INNER_HIGHLIGHT;
-        g.lineWidth = 1.2;
-        g.moveTo(-11, 15);
-        g.lineTo(11, 15);
-        g.stroke();
+        paintIconFrame(node, glow);
     }
 
     private fillIconPolygon(g: Graphics, color: Color, points: [number, number][]) {
-        if (points.length < 3) return;
-        g.fillColor = color;
-        g.moveTo(points[0][0], points[0][1]);
-        for (let i = 1; i < points.length; i++) g.lineTo(points[i][0], points[i][1]);
-        g.close();
-        g.fill();
+        paintIconPolygon(g, color, points);
     }
 
     private strokeIconPath(g: Graphics, color: Color, width: number, points: [number, number][]) {
-        if (points.length < 2) return;
-        g.strokeColor = color;
-        g.lineWidth = width;
-        g.moveTo(points[0][0], points[0][1]);
-        for (let i = 1; i < points.length; i++) g.lineTo(points[i][0], points[i][1]);
-        g.stroke();
+        paintIconPath(g, color, width, points);
     }
 
     private drawIconStar(g: Graphics, x: number, y: number, radius: number, innerRadius: number, color: Color) {
-        const points: [number, number][] = [];
-        for (let i = 0; i < 8; i++) {
-            const angle = -Math.PI / 2 + i * Math.PI / 4;
-            const r = i % 2 === 0 ? radius : innerRadius;
-            points.push([x + Math.cos(angle) * r, y + Math.sin(angle) * r]);
-        }
-        this.fillIconPolygon(g, color, points);
+        paintIconStar(g, x, y, radius, innerRadius, color);
     }
 
     private drawSoldierIcon(node: Node, type: SoldierType) {
-        this.drawIconFrame(node, this.soldierGlow(type));
-        const g = node.getComponent(Graphics)!;
-        if (type === 'infantry') {
-            this.fillIconPolygon(g, new Color(85, 153, 191), [[-15, 11], [-13, -5], [0, -13], [13, -5], [15, 11], [0, 17]]);
-            this.strokeIconPath(g, new Color(218, 238, 244), 2, [[-15, 11], [-13, -5], [0, -13], [13, -5], [15, 11], [0, 17], [-15, 11]]);
-            this.strokeIconPath(g, new Color(146, 205, 225), 1.4, [[0, -10], [0, 13]]);
-            this.fillIconPolygon(g, new Color(224, 231, 221), [[4, -15], [8, -17], [14, 8], [11, 13], [8, 8]]);
-            this.fillIconPolygon(g, new Color(197, 149, 77), [[1, -8], [6, -8], [13, 9], [9, 11]]);
-            this.strokeIconPath(g, new Color(239, 200, 111), 2.4, [[2, -8], [10, -5]]);
-        } else if (type === 'archer') {
-            g.strokeColor = new Color(62, 215, 145);
-            g.lineWidth = 3;
-            g.arc(-7, 0, 14, -1.08, 1.08, false);
-            g.stroke();
-            this.strokeIconPath(g, new Color(202, 242, 206), 1.3, [[-3, -12], [-3, 12]]);
-            this.strokeIconPath(g, new Color(224, 193, 91), 2.2, [[-9, -11], [12, 10]]);
-            this.fillIconPolygon(g, new Color(255, 220, 118), [[12, 10], [6, 8], [10, 4]]);
-            this.strokeIconPath(g, new Color(146, 113, 56), 1.2, [[-11, 0], [-4, 0]]);
-        } else if (type === 'spearman') {
-            this.strokeIconPath(g, new Color(185, 157, 105), 2.5, [[-14, -13], [13, 13]]);
-            this.strokeIconPath(g, new Color(205, 177, 115), 2.5, [[-14, 13], [13, -13]]);
-            this.fillIconPolygon(g, new Color(204, 230, 238), [[11, 10], [18, 17], [9, 15]]);
-            this.fillIconPolygon(g, new Color(204, 230, 238), [[11, -10], [18, -17], [9, -15]]);
-            this.fillIconPolygon(g, new Color(193, 220, 232), [[-11, -10], [-18, -17], [-9, -15]]);
-            this.fillIconPolygon(g, new Color(193, 220, 232), [[-11, 10], [-18, 17], [-9, 15]]);
-            g.fillColor = new Color(226, 191, 103);
-            g.circle(0, 0, 3.2);
-            g.fill();
-        } else if (type === 'heavy') {
-            this.fillIconPolygon(g, new Color(108, 132, 151), [[-16, 13], [-15, -12], [-5, -17], [8, -14], [13, -8], [12, 13], [-1, 17]]);
-            this.strokeIconPath(g, new Color(204, 218, 227), 1.8, [[-16, 13], [-15, -12], [-5, -17], [8, -14], [13, -8], [12, 13], [-1, 17], [-16, 13]]);
-            this.strokeIconPath(g, new Color(160, 181, 193), 1.2, [[-7, -13], [-4, 12]]);
-            this.fillIconPolygon(g, new Color(175, 184, 194), [[6, -12], [12, -16], [17, -10], [12, -7], [16, 8], [12, 13], [9, 6]]);
-            this.strokeIconPath(g, new Color(237, 199, 116), 2, [[5, -11], [12, -7]]);
-            this.fillIconPolygon(g, new Color(214, 223, 226), [[-6, -16], [-2, -20], [2, -16], [0, -12]]);
-        } else if (type === 'healer') {
-            this.strokeIconPath(g, new Color(210, 170, 82), 3, [[-8, -15], [-3, 13]]);
-            this.strokeIconPath(g, new Color(113, 223, 145), 1.4, [[-7, -13], [-2, 11]]);
-            g.fillColor = new Color(132, 241, 161);
-            g.circle(-9, -13, 4);
-            g.fill();
-            g.strokeColor = new Color(239, 219, 117);
-            g.lineWidth = 1.8;
-            g.circle(-9, -13, 5.5);
-            g.stroke();
-            this.drawIconStar(g, 8, -4, 8, 3.2, new Color(143, 239, 167));
-            this.fillIconPolygon(g, new Color(226, 255, 196), [[-1, 1], [2, 1], [2, 5], [6, 5], [6, 8], [2, 8], [2, 12], [-1, 12], [-1, 8], [-5, 8], [-5, 5], [-1, 5]]);
-        } else {
-            this.fillIconPolygon(g, new Color(173, 53, 56), [[-12, -9], [-18, -16], [-7, -13], [-3, -8], [3, -8], [7, -13], [18, -16], [12, -7], [8, -3], [8, 11], [0, 16], [-8, 11], [-8, -3]]);
-            this.strokeIconPath(g, new Color(246, 209, 113), 1.6, [[-12, -9], [-18, -16], [-7, -13], [-3, -8], [3, -8], [7, -13], [18, -16], [12, -7]]);
-            this.fillIconPolygon(g, new Color(222, 187, 94), [[-5, -11], [-3, -17], [0, -12], [3, -17], [5, -11]]);
-            g.fillColor = new Color(234, 213, 160);
-            g.circle(0, 0, 3);
-            g.fill();
-            this.strokeIconPath(g, new Color(234, 197, 99), 2.4, [[8, -13], [16, 12]]);
-            this.fillIconPolygon(g, new Color(255, 219, 111), [[13, 8], [19, 16], [10, 12]]);
-        }
+        paintSoldierIcon(node, type);
     }
 
     private getSkillFrame(skill: SkillType): SpriteFrame | null {
@@ -7894,137 +7733,15 @@ export class GamePrototype extends Component {
     }
 
     private drawSkillIcon(node: Node, skill: SkillType, size = 44) {
-        const frame = this.getSkillFrame(skill);
-        const cacheKey = frame ? `SpriteSkill:${skill}:${size}` : `VectorSkill:${skill}:${size}`;
-        if (node.name === cacheKey) return;
-        node.name = cacheKey;
-        this.drawIconFrame(node, this.skillGlow(skill));
-        node.setScale(size / 44, size / 44, 1);
-        let spriteNode = node.getChildByName('SkillSprite');
-        if (frame) {
-            if (!spriteNode) {
-                spriteNode = this.createNode(node, 'SkillSprite', 0, 0);
-                spriteNode.addComponent(UITransform).setContentSize(36, 36);
-                const sp = spriteNode.addComponent(Sprite);
-                sp.sizeMode = Sprite.SizeMode.CUSTOM;
-            }
-            spriteNode.active = true;
-            spriteNode.getComponent(Sprite)!.spriteFrame = frame;
-            return;
-        }
-        if (spriteNode) spriteNode.active = false;
-        const g = node.getComponent(Graphics)!;
-        if (skill === 'shotgunBlast') {
-            this.fillIconPolygon(g, new Color(229, 83, 39), [[-16, -7], [-8, -11], [-3, -5], [-5, 2], [-13, 5]]);
-            this.fillIconPolygon(g, new Color(255, 174, 62), [[-11, -7], [-7, -9], [-4, -4], [-7, 0], [-11, 1]]);
-            this.strokeIconPath(g, new Color(255, 207, 100), 1.5, [[-4, 0], [8, 11]]);
-            this.strokeIconPath(g, new Color(255, 207, 100), 1.5, [[-4, 0], [12, 2]]);
-            this.strokeIconPath(g, new Color(255, 207, 100), 1.5, [[-4, 0], [8, -8]]);
-            for (const [x, y] of [[9, 12], [14, 2], [9, -9]]) {
-                g.fillColor = new Color(255, 231, 142);
-                g.circle(x, y, 2.2);
-                g.fill();
-            }
-        } else if (skill === 'arrowRain') {
-            for (let i = 0; i < 3; i++) {
-                const offset = (i - 1) * 7;
-                this.strokeIconPath(g, new Color(88, 230, 147), 1.8, [[-13 + offset, -10], [8 + offset, 11]]);
-                this.fillIconPolygon(g, new Color(204, 255, 176), [[8 + offset, 11], [5 + offset, 3], [13 + offset, 8]]);
-                this.strokeIconPath(g, new Color(178, 221, 130), 1, [[-8 + offset, -4], [-12 + offset, -3]]);
-            }
-        } else if (skill === 'iceRing') {
-            g.strokeColor = new Color(83, 208, 255, 220);
-            g.lineWidth = 1.8;
-            g.circle(0, 0, 14);
-            g.stroke();
-            g.strokeColor = new Color(163, 239, 255);
-            g.lineWidth = 2.2;
-            for (let i = 0; i < 6; i++) {
-                const a = i * Math.PI / 3;
-                const x = Math.cos(a) * 12;
-                const y = Math.sin(a) * 12;
-                this.strokeIconPath(g, new Color(177, 242, 255), 1.8, [[-x, -y], [x, y]]);
-                const px = -Math.sin(a) * 3;
-                const py = Math.cos(a) * 3;
-                this.strokeIconPath(g, new Color(177, 242, 255), 1.3, [[x, y], [x - Math.cos(a) * 4 + px, y - Math.sin(a) * 4 + py]]);
-                this.strokeIconPath(g, new Color(177, 242, 255), 1.3, [[x, y], [x - Math.cos(a) * 4 - px, y - Math.sin(a) * 4 - py]]);
-            }
-            this.fillIconPolygon(g, new Color(202, 250, 255), [[0, 8], [3, 0], [0, -8], [-3, 0]]);
-        } else if (skill === 'kingHorn') {
-            this.fillIconPolygon(g, new Color(190, 133, 38), [[-14, -5], [-6, -6], [-3, -10], [1, -8], [3, -3], [15, -12], [17, -9], [8, 3], [6, 10], [0, 8], [-5, 3], [-14, 3]]);
-            this.strokeIconPath(g, new Color(255, 219, 110), 1.7, [[-14, -5], [-6, -6], [-3, -10], [1, -8], [3, -3], [15, -12]]);
-            this.fillIconPolygon(g, new Color(255, 214, 92), [[-15, -8], [-15, 0], [-11, 0], [-11, -7]]);
-            g.strokeColor = new Color(255, 220, 103, 210);
-            g.lineWidth = 1.6;
-            g.arc(0, 0, 19, -0.65, 0.65, false);
-            g.stroke();
-            g.arc(1, 0, 22, -0.48, 0.48, false);
-            g.stroke();
-        } else if (skill === 'firewave') {
-            this.fillIconPolygon(g, new Color(212, 54, 29), [[-17, -5], [-9, -2], [-4, 4], [3, 8], [8, 14], [8, 5], [15, 9], [13, 1], [17, -6], [8, -3], [3, -12], [1, -4], [-6, -11], [-7, -3]]);
-            this.fillIconPolygon(g, new Color(255, 150, 43), [[-12, -3], [-5, -1], [0, 5], [6, 8], [4, 1], [10, 4], [8, -2], [12, -5], [4, -3], [1, -8], [-2, -2], [-7, -7]]);
-            this.strokeIconPath(g, new Color(255, 225, 125), 2, [[-14, 11], [-6, 8], [2, 10], [12, 7]]);
-        } else {
-            this.fillIconPolygon(g, new Color(215, 72, 32), [[-4, 15], [-7, 7], [-5, -10], [-2, -17], [1, -10], [4, -17], [7, -9], [6, 9], [3, 15]]);
-            this.fillIconPolygon(g, new Color(220, 224, 218), [[-2, 12], [-1, -10], [1, -14], [3, -10], [4, 12], [1, 17]]);
-            this.strokeIconPath(g, new Color(255, 204, 87), 2.4, [[-9, 15], [-5, 9], [-7, 4]]);
-            this.strokeIconPath(g, new Color(255, 130, 42), 2.4, [[9, 15], [5, 9], [7, 4]]);
-            this.fillIconPolygon(g, new Color(184, 130, 58), [[-6, 13], [6, 13], [8, 17], [-8, 17]]);
-        }
+        paintSkillIcon((p, n, px, py) => this.createNode(p, n, px, py), node, skill, this.getSkillFrame(skill), size);
     }
 
     private drawEmptySkillIcon(node: Node, size = 44, locked = false) {
-        const cacheKey = `VectorSkill:${locked ? 'locked' : 'empty'}:${size}`;
-        if (node.name === cacheKey) return;
-        node.name = cacheKey;
-        const spriteNode = node.getChildByName('SkillSprite');
-        if (spriteNode) spriteNode.active = false;
-        this.drawIconFrame(node, locked ? new Color(108, 121, 129) : new Color(131, 150, 165));
-        node.setScale(size / 44, size / 44, 1);
-        const g = node.getComponent(Graphics)!;
-        if (locked) {
-            g.strokeColor = new Color(169, 180, 185);
-            g.lineWidth = 2.2;
-            g.moveTo(-5, 1);
-            g.lineTo(-5, 7);
-            g.lineTo(5, 7);
-            g.lineTo(5, 1);
-            g.stroke();
-            g.fillColor = new Color(157, 169, 174);
-            g.roundRect(-8, -10, 16, 12, 2);
-            g.fill();
-            g.fillColor = new Color(76, 84, 88);
-            g.circle(0, -5, 1.6);
-            g.fill();
-            return;
-        }
-        g.fillColor = new Color(196, 209, 218);
-        for (const x of [-7, 0, 7]) {
-            g.circle(x, 0, 2);
-            g.fill();
-        }
+        paintEmptySkillIcon(node, size, locked);
     }
 
     private drawWeaponStateIcon(node: Node, weapon: WeaponType) {
-        const cacheKey = `WeaponState:${weapon}`;
-        if (node.name === cacheKey) return;
-        node.name = cacheKey;
-        const glow = weapon === 'blade' ? new Color(255, 98, 42) : new Color(231, 186, 92);
-        this.drawIconFrame(node, glow);
-        const g = node.getComponent(Graphics)!;
-        if (weapon === 'blade') {
-            this.fillIconPolygon(g, new Color(228, 229, 218), [[-5, -16], [1, -17], [11, 9], [8, 14], [4, 10]]);
-            this.strokeIconPath(g, new Color(255, 166, 54), 2.8, [[-8, -8], [9, 4]]);
-            this.fillIconPolygon(g, new Color(170, 55, 39), [[-15, 12], [-8, 6], [-2, 12], [-8, 17]]);
-            this.strokeIconPath(g, new Color(255, 122, 42), 1.8, [[-15, -10], [-11, -15], [-10, -9]]);
-            this.strokeIconPath(g, new Color(255, 122, 42), 1.8, [[14, -8], [17, -13], [17, -6]]);
-        } else {
-            this.fillIconPolygon(g, new Color(163, 176, 181), [[-15, 3], [-5, 3], [1, -1], [12, -1], [14, 3], [8, 7], [-1, 7], [-5, 12], [-12, 11]]);
-            this.fillIconPolygon(g, new Color(195, 205, 205), [[-6, 3], [-2, -3], [11, -3], [15, 0], [11, 3]]);
-            this.strokeIconPath(g, new Color(224, 187, 105), 2.4, [[-8, -2], [-4, 4]]);
-            this.fillIconPolygon(g, new Color(126, 91, 62), [[-13, 8], [-7, 8], [-6, 15], [-12, 15]]);
-            this.fillIconPolygon(g, new Color(240, 178, 75), [[14, -5], [18, -1], [14, 2], [10, -1]]);
-        }
+        paintWeaponStateIcon(node, weapon);
     }
 
     private createPanel(
@@ -8038,65 +7755,18 @@ export class GamePrototype extends Component {
         epicBorder = false,
         customSprite?: SpriteFrame | null
     ): Node {
-        const node = this.createNode(parent, name, x, y);
-        node.addComponent(UITransform).setContentSize(width, height);
-
-        const shadow = this.createNode(node, 'ShadowLayer', 0, -4);
-        shadow.addComponent(UITransform).setContentSize(width, height);
-        const sg = shadow.addComponent(Graphics);
-        sg.fillColor = THEME.DROP_SHADOW;
-        sg.roundRect(-width / 2, -height / 2, width, height, 10);
-        sg.fill();
-
-        const body = this.createNode(node, 'BodyLayer', 0, 0);
-        body.addComponent(UITransform).setContentSize(width, height);
-        if (customSprite) {
-            shadow.active = false;
-            this.ensureSlicedSpriteFrame(customSprite);
-            const sp = body.addComponent(Sprite);
-            sp.type = Sprite.Type.SLICED;
-            sp.sizeMode = Sprite.SizeMode.CUSTOM;
-            sp.spriteFrame = customSprite;
-            sp.color = Color.WHITE;
-            return node;
-        }
-
-        const bg = body.addComponent(Graphics);
-        bg.fillColor = primary ? THEME.PANEL_BG : THEME.CARD_BG;
-        bg.roundRect(-width / 2, -height / 2, width, height, 10);
-        bg.fill();
-        bg.fillColor = new Color(12, 9, 8, 95);
-        bg.roundRect(-width / 2 + 2, -height / 2 + 2, width - 4, Math.max(8, Math.floor(height * 0.28)), 8);
-        bg.fill();
-        bg.strokeColor = epicBorder ? THEME.HIGHLIGHT_GOLD : THEME.BORDER_GOLD;
-        bg.lineWidth = epicBorder ? 3 : 2;
-        bg.roundRect(-width / 2, -height / 2, width, height, 10);
-        bg.stroke();
-
-        if (width >= 200 && height >= 120) {
-            bg.fillColor = epicBorder ? THEME.HIGHLIGHT_GOLD : THEME.BORDER_GOLD;
-            const inset = 10;
-            for (const [rx, ry] of [
-                [-width / 2 + inset, height / 2 - inset],
-                [width / 2 - inset, height / 2 - inset],
-                [-width / 2 + inset, -height / 2 + inset],
-                [width / 2 - inset, -height / 2 + inset]
-            ]) {
-                bg.circle(rx, ry, 2.5);
-                bg.fill();
-            }
-        }
-
-        const highlight = this.createNode(node, 'HighlightLayer', 0, 0);
-        highlight.addComponent(UITransform).setContentSize(width, height);
-        const hg = highlight.addComponent(Graphics);
-        hg.strokeColor = THEME.INNER_HIGHLIGHT;
-        hg.lineWidth = 1;
-        hg.moveTo(-width / 2 + 10, height / 2 - 2);
-        hg.lineTo(width / 2 - 10, height / 2 - 2);
-        hg.stroke();
-
-        return node;
+        return buildUiPanel(
+            (p, n, px, py) => this.createNode(p, n, px, py),
+            parent,
+            name,
+            x,
+            y,
+            width,
+            height,
+            primary,
+            epicBorder,
+            customSprite
+        );
     }
 
     private createStyledButton(
@@ -8113,306 +7783,59 @@ export class GamePrototype extends Component {
         customSprite?: SpriteFrame | null,
         autoSpriteKey?: 'btn_battle_card' | 'btn_square_icon'
     ): UIButtonHandle {
-        const w = Math.max(minWidth, width);
-        const h = Math.max(56, height);
-        const node = this.createNode(parent, name, x, y);
-        node.addComponent(UITransform).setContentSize(w, h);
-
-        const frameName = customSprite?.name ?? '';
-        const inset = autoSpriteKey === 'btn_square_icon'
-            ? { x: 14, y: 14 }
-            : customSprite === this.btnPrimaryGoldSprite || frameName === 'btnPrimaryGoldSprite'
-                ? { x: 28, y: 24 }
-                : customSprite === this.btnSecondarySlateSprite || frameName === 'btnSecondarySlateSprite'
-                    ? { x: 22, y: 18 }
-                    : autoSpriteKey === 'btn_battle_card' || frameName === 'btn_battle_card'
-                        ? { x: 18, y: 14 }
-                        : { x: 14, y: 10 };
-        (node as any).__labelSafeSize = { width: Math.max(1, w - inset.x * 2), height: Math.max(1, h - inset.y * 2) };
-
-        const autoFallbackSprite = !customSprite && !autoSpriteKey
-            ? (variant === 'primaryGold'
-                ? this.btnPrimaryGoldSprite
-                : variant === 'secondarySlate'
-                    ? this.btnSecondarySlateSprite
-                    : null)
-            : null;
-        const resolvedSprite = customSprite
-            ? this.ensureSlicedSpriteFrame(customSprite)
-            : (autoSpriteKey ? this.resolveUiFrame(autoSpriteKey) : this.ensureSlicedSpriteFrame(autoFallbackSprite));
-
-        const shadowLayer = this.createNode(node, 'ShadowLayer', 0, -4);
-        shadowLayer.addComponent(UITransform).setContentSize(w, h);
-        const sg = shadowLayer.addComponent(Graphics);
-        sg.fillColor = THEME.DROP_SHADOW;
-        sg.roundRect(-w / 2, -h / 2, w, h, 10);
-        sg.fill();
-        if (resolvedSprite) {
-            shadowLayer.active = false;
-        }
-
-        const bodyLayer = this.createNode(node, 'BodyLayer', 0, 0);
-        bodyLayer.addComponent(UITransform).setContentSize(w, h);
-        if (resolvedSprite) {
-            const sp = bodyLayer.addComponent(Sprite);
-            sp.type = Sprite.Type.SLICED;
-            sp.sizeMode = Sprite.SizeMode.CUSTOM;
-            sp.spriteFrame = resolvedSprite;
-            sp.color = Color.WHITE;
-        } else {
-            bodyLayer.addComponent(Graphics);
-        }
-
-        const highlightLayer = this.createNode(node, 'HighlightLayer', 0, 0);
-        highlightLayer.addComponent(UITransform).setContentSize(w, h);
-        if (resolvedSprite) {
-            highlightLayer.active = false;
-        } else {
-            const hg = highlightLayer.addComponent(Graphics);
-            hg.strokeColor = THEME.INNER_HIGHLIGHT;
-            hg.lineWidth = 1;
-            hg.moveTo(-w / 2 + 10, h / 2 - 2);
-            hg.lineTo(w / 2 - 10, h / 2 - 2);
-            hg.stroke();
-        }
-
-        const btn = node.addComponent(Button);
-        btn.target = node;
-        btn.transition = Button.Transition.SCALE;
-        btn.zoomScale = 0.92;
-        btn.duration = 0.08;
-        node.on(Button.EventType.CLICK, () => {
-            if (!btn.interactable) return;
-            this.sound.unlock();
-            this.handleAudioUserInteraction();
-            this.playSfx('sfx_ui_click', { cooldown: 0.05, volume: 0.65 });
-            onClick();
-        });
-
-        const handle: UIButtonHandle = {
-            node,
-            button: btn,
-            bodyLayer,
-            highlightLayer,
-            shadowLayer,
-            width: w,
-            height: h,
+        return buildStyledButton(
+            {
+                createNode: (p, n, px, py) => this.createNode(p, n, px, py),
+                labelBaseColors: this.labelBaseColors,
+                btnPrimaryGoldSprite: this.btnPrimaryGoldSprite,
+                btnSecondarySlateSprite: this.btnSecondarySlateSprite,
+                resolveUiFrame: (key) => this.resolveUiFrame(key),
+                onAutoSpriteHandleCreated: (handle) => {
+                    if (this.styledButtonHandles.length > 64) {
+                        this.styledButtonHandles = this.styledButtonHandles.filter(
+                            (entry) => entry.node && entry.node.isValid && entry.autoSpriteKey && !entry.spriteFrame
+                        );
+                    }
+                    this.styledButtonHandles.push(handle);
+                },
+                onButtonTriggerAudio: () => {
+                    this.sound.unlock();
+                    this.handleAudioUserInteraction();
+                    this.playSfx('sfx_ui_click', { cooldown: 0.05, volume: 0.65 });
+                }
+            },
+            parent,
+            name,
+            x,
+            y,
+            width,
+            height,
+            onClick,
             accentColor,
+            minWidth,
             variant,
-            spriteFrame: resolvedSprite ?? null,
+            customSprite,
             autoSpriteKey
-        };
-        if (autoSpriteKey && !resolvedSprite) {
-            if (this.styledButtonHandles.length > 64) {
-                this.styledButtonHandles = this.styledButtonHandles.filter(
-                    (entry) => entry.node && entry.node.isValid && entry.autoSpriteKey && !entry.spriteFrame
-                );
-            }
-            this.styledButtonHandles.push(handle);
-        }
-        this.setButtonState(handle, 'normal');
-        return handle;
+        );
     }
 
     private setButtonState(handle: UIButtonHandle | null | undefined, state: ButtonState) {
-        if (!handle || !handle.node.isValid) return;
-        if (handle.state === state) return;
-        handle.state = state;
-        const disabled = state === 'disabled';
-        handle.button.interactable = !disabled;
-
-        if (handle.spriteFrame) {
-            this.ensureSlicedSpriteFrame(handle.spriteFrame);
-            if (handle.shadowLayer && handle.shadowLayer.isValid) {
-                handle.shadowLayer.active = false;
-            }
-            if (handle.highlightLayer && handle.highlightLayer.isValid) {
-                handle.highlightLayer.active = false;
-            }
-            const sp = handle.bodyLayer.getComponent(Sprite);
-            if (sp) {
-                sp.type = Sprite.Type.SLICED;
-                sp.sizeMode = Sprite.SizeMode.CUSTOM;
-                sp.color = disabled
-                    ? THEME.DISABLED_GRAY
-                    : state === 'selected'
-                        ? new Color(255, 246, 224, 255)
-                        : Color.WHITE;
-            }
-            this.applyDisabledTintRecursively(handle.node, disabled);
-            return;
-        }
-
-        const g = handle.bodyLayer.getComponent(Graphics) || handle.bodyLayer.addComponent(Graphics);
-        g.clear();
-        const w = handle.width;
-        const h = handle.height;
-        const variant = handle.variant ?? 'default';
-
-        if (variant === 'primaryGold' && !disabled) {
-            // 高对比亮金 / 翠绿多层质感主按钮
-            g.fillColor = new Color(22, 66, 44, 252);
-            g.roundRect(-w / 2, -h / 2, w, h, 14);
-            g.fill();
-
-            // 上半部翠绿受光高光层
-            g.fillColor = new Color(47, 133, 90, 235);
-            g.roundRect(-w / 2 + 4, 0, w - 8, h / 2 - 4, 10);
-            g.fill();
-
-            // 下半部深绿沉底阴影层
-            g.fillColor = new Color(16, 48, 32, 215);
-            g.roundRect(-w / 2 + 4, -h / 2 + 4, w - 8, h / 2 - 4, 10);
-            g.fill();
-
-            // 内层暖金描边
-            g.strokeColor = THEME.BORDER_GOLD;
-            g.lineWidth = 1.5;
-            g.roundRect(-w / 2 + 5, -h / 2 + 5, w - 10, h - 10, 10);
-            g.stroke();
-
-            // 外层亮金高光边框
-            g.strokeColor = THEME.HIGHLIGHT_GOLD;
-            g.lineWidth = 3.5;
-            g.roundRect(-w / 2, -h / 2, w, h, 14);
-            g.stroke();
-        } else if (variant === 'secondarySlate' && !disabled) {
-            // 暗石金属底板 + 精致暗金细边框（视觉重量低于主按钮）
-            g.fillColor = state === 'selected' ? THEME.CARD_SELECTED_BG : new Color(33, 29, 27, 240);
-            g.roundRect(-w / 2, -h / 2, w, h, 10);
-            g.fill();
-
-            g.fillColor = new Color(14, 11, 10, 95);
-            g.roundRect(-w / 2 + 2, -h / 2 + 2, w - 4, Math.max(8, Math.floor(h * 0.34)), 8);
-            g.fill();
-
-            g.strokeColor = state === 'selected' ? THEME.HIGHLIGHT_GOLD : THEME.BORDER_GOLD;
-            g.lineWidth = state === 'selected' ? 2.5 : 2;
-            g.roundRect(-w / 2, -h / 2, w, h, 10);
-            g.stroke();
-        } else {
-            const fill = disabled
-                ? new Color(42, 38, 36, 225)
-                : state === 'selected'
-                    ? THEME.CARD_SELECTED_BG
-                    : state === 'available'
-                        ? THEME.CARD_READY_BG
-                        : THEME.CARD_BG;
-            g.fillColor = fill;
-            g.roundRect(-w / 2, -h / 2, w, h, 10);
-            g.fill();
-
-            if (handle.accentColor && !disabled) {
-                g.fillColor = new Color(handle.accentColor.r, handle.accentColor.g, handle.accentColor.b, state === 'available' ? 42 : 24);
-                g.roundRect(-w / 2 + 3, -h / 2 + 3, w - 6, h - 6, 8);
-                g.fill();
-            } else {
-                g.fillColor = new Color(12, 9, 8, 80);
-                g.roundRect(-w / 2 + 2, -h / 2 + 2, w - 4, Math.max(8, Math.floor(h * 0.3)), 8);
-                g.fill();
-            }
-
-            const borderColor = disabled
-                ? THEME.DISABLED_GRAY
-                : state === 'selected' || state === 'available'
-                    ? THEME.HIGHLIGHT_GOLD
-                    : THEME.BORDER_GOLD;
-            g.strokeColor = borderColor;
-            g.lineWidth = state === 'selected' ? 3 : 2;
-            g.roundRect(-w / 2, -h / 2, w, h, 10);
-            g.stroke();
-
-            // 统一暗金铆钉边角质感，与九宫格按钮风格对齐
-            if (w >= 76 && h >= 56) {
-                g.fillColor = borderColor;
-                const inset = 9;
-                for (const [rx, ry] of [
-                    [-w / 2 + inset, h / 2 - inset],
-                    [w / 2 - inset, h / 2 - inset],
-                    [-w / 2 + inset, -h / 2 + inset],
-                    [w / 2 - inset, -h / 2 + inset]
-                ]) {
-                    g.circle(rx, ry, 2.2);
-                    g.fill();
-                }
-            }
-        }
-
-        const hg = handle.highlightLayer.getComponent(Graphics);
-        if (hg) {
-            hg.clear();
-            hg.strokeColor = disabled
-                ? new Color(119, 119, 119, 70)
-                : variant === 'primaryGold'
-                    ? new Color(255, 236, 179, 200)
-                    : THEME.INNER_HIGHLIGHT;
-            hg.lineWidth = variant === 'primaryGold' && !disabled ? 1.5 : 1;
-            hg.moveTo(-w / 2 + 12, h / 2 - 2);
-            hg.lineTo(w / 2 - 12, h / 2 - 2);
-            hg.stroke();
-        }
-
-        this.applyDisabledTintRecursively(handle.node, disabled);
+        updateUiButtonState(handle, state, this.labelBaseColors);
     }
 
     private applyDisabledTintRecursively(root: Node, disabled: boolean) {
-        for (const child of root.children) {
-            if (child.name === 'ShadowLayer' || child.name === 'BodyLayer' || child.name === 'HighlightLayer') continue;
-            const sprite = child.getComponent(Sprite);
-            if (sprite) {
-                sprite.color = disabled ? THEME.DISABLED_GRAY : Color.WHITE;
-            }
-            const label = child.getComponent(Label);
-            if (label) {
-                let base = this.labelBaseColors.get(label);
-                if (!base) {
-                    base = label.color.clone();
-                    this.labelBaseColors.set(label, base);
-                }
-                label.color = disabled
-                    ? new Color(Math.floor(base.r * 0.47), Math.floor(base.g * 0.47), Math.floor(base.b * 0.47), base.a)
-                    : base;
-            }
-            this.applyDisabledTintRecursively(child, disabled);
-        }
+        applyUiDisabledTint(root, disabled, this.labelBaseColors);
     }
 
     private createBox(parent: Node, name: string, x: number, y: number, width: number, height: number, color: Color): Node {
-        const node = this.createNode(parent, name, x, y);
-        node.addComponent(UITransform).setContentSize(width, height);
-        const g = node.addComponent(Graphics);
-        g.fillColor = color;
-        g.roundRect(-width / 2, -height / 2, width, height, 10);
-        g.fill();
-        g.strokeColor = THEME.BORDER_GOLD;
-        g.lineWidth = 2;
-        g.roundRect(-width / 2, -height / 2, width, height, 10);
-        g.stroke();
-        return node;
+        return buildUiBox((p, n, px, py) => this.createNode(p, n, px, py), parent, name, x, y, width, height, color);
     }
 
     /**
      * 绘制激励视频播放图标徽章（圆角框 + 播放三角形）。
      */
     private drawRewardVideoIcon(parent: Node, x: number, y: number, scale = 1): Node {
-        const iconNode = this.createNode(parent, 'RewardVideoIcon', x, y);
-        iconNode.setScale(scale, scale, 1);
-        const g = iconNode.addComponent(Graphics);
-        g.fillColor = new Color(26, 22, 20, 220);
-        g.roundRect(-16, -12, 32, 24, 6);
-        g.fill();
-        g.strokeColor = THEME.HIGHLIGHT_GOLD;
-        g.lineWidth = 2;
-        g.roundRect(-16, -12, 32, 24, 6);
-        g.stroke();
-        // 播放三角形
-        g.fillColor = THEME.HIGHLIGHT_GOLD;
-        g.moveTo(-4, 6);
-        g.lineTo(8, 0);
-        g.lineTo(-4, -6);
-        g.close();
-        g.fill();
-        return iconNode;
+        return paintRewardVideoIcon((p, n, px, py) => this.createNode(p, n, px, py), parent, x, y, scale);
     }
 
     /**
@@ -8444,42 +7867,21 @@ export class GamePrototype extends Component {
         color: Color = THEME.TEXT_WARM_WHITE,
         outlineWidth = 2
     ): Label {
-        const node = this.createNode(parent, 'Label', x, y);
-        const tf = node.getComponent(UITransform) || node.addComponent(UITransform);
-        tf.setAnchorPoint(0.5, 0.5);
-        const safeSize = (parent as any).__labelSafeSize as { width: number; height: number } | undefined;
-        const lines = text ? text.split('\n') : [''];
-        const maxLineLen = lines.reduce((max, line) => Math.max(max, line.length), 0);
-        const estimatedWidth = Math.min(660, Math.max(120, Math.ceil(Math.max(4, maxLineLen) * fontSize * 1.18) + 32));
-        const estimatedHeight = Math.max(36, lines.length * Math.max(fontSize + 12, 28) + 8);
-        tf.setContentSize(
-            safeSize?.width ?? Math.max(tf.width, estimatedWidth),
-            safeSize?.height ?? estimatedHeight
+        return buildUiLabel(
+            (p, n, px, py) => this.createNode(p, n, px, py),
+            this.labelBaseColors,
+            parent,
+            text,
+            x,
+            y,
+            fontSize,
+            color,
+            outlineWidth
         );
-        const label = node.addComponent(Label);
-        label.string = text;
-        label.fontSize = fontSize;
-        label.lineHeight = Math.max(fontSize + 10, 28);
-        label.horizontalAlign = Label.HorizontalAlign.CENTER;
-        label.verticalAlign = Label.VerticalAlign.CENTER;
-        label.overflow = Label.Overflow.SHRINK;
-        label.color = color;
-        this.labelBaseColors.set(label, color.clone());
-        if (outlineWidth > 0) {
-            const outline = node.getComponent(LabelOutline) || node.addComponent(LabelOutline);
-            outline.color = THEME.OUTLINE_DARK;
-            outline.width = outlineWidth;
-            (label as any).enableOutline = true;
-            (label as any).outlineColor = THEME.OUTLINE_DARK;
-            (label as any).outlineWidth = outlineWidth;
-        }
-        return label;
     }
 
     private setLabelColor(label: Label | null | undefined, color: Color) {
-        if (!label) return;
-        this.labelBaseColors.set(label, color.clone());
-        label.color = color;
+        updateUiLabelColor(label, color, this.labelBaseColors);
     }
 
     private drawBufferedBar(
@@ -8492,57 +7894,7 @@ export class GamePrototype extends Component {
         fillColor: Color,
         borderColor: Color = THEME.BORDER_GOLD
     ) {
-        const previous = this.bufferedBarDrawStates.get(node);
-        if (
-            previous &&
-            previous.width === width &&
-            previous.height === height &&
-            previous.hp === hp &&
-            previous.bufferHp === bufferHp &&
-            previous.maxHp === maxHp &&
-            previous.fillColor.r === fillColor.r &&
-            previous.fillColor.g === fillColor.g &&
-            previous.fillColor.b === fillColor.b &&
-            previous.fillColor.a === fillColor.a &&
-            previous.borderColor.r === borderColor.r &&
-            previous.borderColor.g === borderColor.g &&
-            previous.borderColor.b === borderColor.b &&
-            previous.borderColor.a === borderColor.a
-        ) return;
-
-        const g = node.getComponent(Graphics) || node.addComponent(Graphics);
-        g.clear();
-        const safeMax = Math.max(1, maxHp);
-        const ratio = Math.max(0, Math.min(1, hp / safeMax));
-        const bufRatio = Math.max(ratio, Math.min(1, bufferHp / safeMax));
-        g.fillColor = THEME.OUTLINE_DARK;
-        g.roundRect(-width / 2, -height / 2, width, height, 3);
-        g.fill();
-        const innerW = width - 2;
-        const innerH = height - 2;
-        if (bufRatio > ratio + 0.005) {
-            g.fillColor = THEME.HP_BUFFER;
-            g.rect(-innerW / 2, -innerH / 2, innerW * bufRatio, innerH);
-            g.fill();
-        }
-        if (ratio > 0) {
-            g.fillColor = fillColor;
-            g.rect(-innerW / 2, -innerH / 2, innerW * ratio, innerH);
-            g.fill();
-        }
-        g.strokeColor = borderColor;
-        g.lineWidth = 1.5;
-        g.roundRect(-width / 2, -height / 2, width, height, 3);
-        g.stroke();
-        this.bufferedBarDrawStates.set(node, {
-            width,
-            height,
-            hp,
-            bufferHp,
-            maxHp,
-            fillColor: fillColor.clone(),
-            borderColor: borderColor.clone()
-        });
+        paintBufferedBar(this.bufferedBarDrawStates, node, width, height, hp, bufferHp, maxHp, fillColor, borderColor);
     }
 
     private takePooledNode(pool: Node[]): Node | null {
