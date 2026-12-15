@@ -1,5 +1,12 @@
 import { Color, Graphics, Label, Node, Sprite, SpriteFrame, Tween, tween, UIOpacity, UITransform, Vec3, Widget } from 'cc';
-import { DAILY_AD_GOLD_LIMIT, SIGN_IN_REWARDS, THEME } from './config';
+import {
+    DAILY_AD_GOLD_LIMIT,
+    DAILY_CHALLENGE_REWARD_GOLD,
+    DAILY_CHALLENGE_UNLOCK_STAGE,
+    ENDLESS_UNLOCK_STAGE,
+    SIGN_IN_REWARDS,
+    THEME
+} from './config';
 import type { PermanentUpgrade, SaveData, SkillType, SoldierType, UIButtonHandle, WeaponType } from './types';
 import type { ModalHost } from './ui_modals';
 
@@ -20,9 +27,12 @@ export interface MainMenuUIHandles {
     campRedDot: Node | null;
     signInRedDot: Node | null;
     dailyTaskRedDot: Node | null;
+    galleryRedDot: Node | null;
+    dailyChallengeRedDot: Node | null;
     sidebarButton: UIButtonHandle | null;
     startButton: UIButtonHandle | null;
     endlessButton: UIButtonHandle | null;
+    dailyChallengeButton: UIButtonHandle | null;
 }
 
 export interface MainMenuContext {
@@ -53,6 +63,8 @@ export interface MainMenuContext {
     isSkillUnlocked: (skill: SkillType) => boolean;
     getLocalDateString: () => string;
     hasClaimableDailyTaskReward: () => boolean;
+    hasClaimableAchievement: () => boolean;
+    isDailyChallengeClearedToday: () => boolean;
     resetDailyTasksIfNeeded: () => boolean;
     resetDailyAdGoldIfNeeded: () => boolean;
     savePersistentData: () => void;
@@ -64,9 +76,11 @@ export interface MainMenuContext {
     onOpenStageSelect: () => void;
     onChangeStage: (direction: -1 | 1) => void;
     onStartEndless: () => void;
+    onStartDailyChallenge: () => void;
     onStartCampaign: (stage: number) => void;
     onOpenCamp: () => void;
     onOpenDailyTasks: () => void;
+    onOpenEndlessRank: () => void;
 }
 
 export function createEmptyMainMenuUIHandles(): MainMenuUIHandles {
@@ -87,9 +101,12 @@ export function createEmptyMainMenuUIHandles(): MainMenuUIHandles {
         campRedDot: null,
         signInRedDot: null,
         dailyTaskRedDot: null,
+        galleryRedDot: null,
+        dailyChallengeRedDot: null,
         sidebarButton: null,
         startButton: null,
-        endlessButton: null
+        endlessButton: null,
+        dailyChallengeButton: null
     };
 }
 
@@ -313,7 +330,18 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
         'secondarySlate',
         ctx.btnSecondarySlateSprite
     );
-    host.createLabel(gallery.node, '图鉴\n兵种 / 技能', 0, 0, 15, THEME.TEXT_WARM_WHITE);
+    host.createLabel(gallery.node, '图鉴 / 成就', 0, 0, 15, THEME.TEXT_WARM_WHITE);
+    handles.galleryRedDot = ctx.createRedDot(gallery.node, 'GalleryAchievementDot', 46, 30);
+
+    const endlessRank = host.createStyledButton(
+        gameRoot, 'MenuEndlessRank', 274, 48, 124, 92,
+        () => ctx.onOpenEndlessRank(),
+        THEME.GOLD_AMBER,
+        84,
+        'secondarySlate',
+        ctx.btnSecondarySlateSprite
+    );
+    host.createLabel(endlessRank.node, '无尽排行', 0, 0, 15, THEME.TEXT_WARM_WHITE);
 
     const weaponBadge = host.createNode(gameRoot, 'MenuWeaponBadge', 0, -52);
     weaponBadge.addComponent(UITransform).setContentSize(252, 42);
@@ -375,21 +403,49 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
     host.createLabel(nextStage.node, '›', 0, 2, 40, THEME.HIGHLIGHT_GOLD, 2);
 
     // 6. 主次行动按钮区
-    const endlessUnlocked = save.maxCompletedStage >= 30;
+    const endlessUnlocked = save.maxCompletedStage >= ENDLESS_UNLOCK_STAGE;
+    const dailyUnlocked = save.maxCompletedStage >= DAILY_CHALLENGE_UNLOCK_STAGE;
+    const hasShortcutRow = endlessUnlocked || dailyUnlocked;
+    if (dailyUnlocked) {
+        const dailyX = endlessUnlocked ? -156 : 0;
+        const dailyW = endlessUnlocked ? 288 : 360;
+        handles.dailyChallengeButton = host.createStyledButton(
+            gameRoot, 'MenuDailyChallengeShortcut', dailyX, -304, dailyW, 84,
+            () => ctx.onStartDailyChallenge(),
+            THEME.ALLY_GREEN,
+            84,
+            'secondarySlate',
+            ctx.btnSecondarySlateSprite
+        );
+        const clearedToday = ctx.isDailyChallengeClearedToday();
+        host.createLabel(
+            handles.dailyChallengeButton.node,
+            clearedToday ? '每日挑战 · 今日已通关' : `每日挑战 · +${DAILY_CHALLENGE_REWARD_GOLD}金`,
+            0, 0, 16, THEME.TEXT_WARM_WHITE, 2
+        );
+        handles.dailyChallengeRedDot = ctx.createRedDot(handles.dailyChallengeButton.node, 'DailyChallengeDot', dailyW / 2 - 18, 28);
+        handles.dailyChallengeRedDot.active = !clearedToday;
+    }
     if (endlessUnlocked) {
+        const endlessX = dailyUnlocked ? 156 : 0;
+        const endlessW = dailyUnlocked ? 288 : 360;
         handles.endlessButton = host.createStyledButton(
-            gameRoot, 'MenuEndlessShortcut', 0, -290, 340, 60,
+            gameRoot, 'MenuEndlessShortcut', endlessX, -304, endlessW, 84,
             () => ctx.onStartEndless(),
             THEME.GOLD_AMBER,
             84,
             'secondarySlate',
             ctx.btnSecondarySlateSprite
         );
-        host.createLabel(handles.endlessButton.node, '极限模式 · 快速挑战', 0, 0, 17, THEME.HIGHLIGHT_GOLD, 2);
+        host.createLabel(
+            handles.endlessButton.node,
+            `无尽守城 · 最高${save.highestEndlessWave}波`,
+            0, 0, 16, THEME.HIGHLIGHT_GOLD, 2
+        );
     }
 
-    const startBtnY = endlessUnlocked ? -398 : -358;
-    const startBtnH = endlessUnlocked ? 98 : 100;
+    const startBtnY = hasShortcutRow ? -414 : -358;
+    const startBtnH = hasShortcutRow ? 94 : 100;
     handles.startButton = host.createStyledButton(
         gameRoot, 'MenuStartBattle', 0, startBtnY, 436, startBtnH,
         () => ctx.onStartCampaign(ctx.currentStage),
@@ -439,7 +495,7 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
         'secondarySlate',
         ctx.btnSecondarySlateSprite
     );
-    host.createLabel(stageNav.node, '选关 / 极限', 0, 0, 17, THEME.TEXT_WARM_WHITE);
+    host.createLabel(stageNav.node, '选关 / 挑战', 0, 0, 17, THEME.TEXT_WARM_WHITE);
 
     const activity = host.createStyledButton(
         bottomLayout, 'MenuActivity', 222, 0, 204, 84,
@@ -485,6 +541,8 @@ export function refreshMainMenuUIView(ctx: MainMenuContext) {
             save.attackLevel * 18 +
             save.weaponLevel * 14 +
             save.skillPowerLevel * 12 +
+            (save.legionLevel ?? 0) * 20 +
+            (save.fortressLevel ?? 0) * 15 +
             (save.bladeUnlocked ? 50 : 0);
         handles.powerLabel.string = `军团战力估值  ${power}`;
     }
@@ -527,7 +585,7 @@ export function refreshMainMenuUIView(ctx: MainMenuContext) {
     }
     if (handles.campRedDot) {
         const bladeAffordable = !save.bladeUnlocked && save.gold >= 500;
-        const upgradeAffordable = (['health', 'attack', 'weapon', 'skill'] as PermanentUpgrade[]).some(
+        const upgradeAffordable = (['health', 'attack', 'weapon', 'skill', 'legion', 'fortress'] as PermanentUpgrade[]).some(
             (type) => ctx.getUpgradeLevel(type) < ctx.getUpgradeMaxLevel(type) && save.gold >= ctx.getUpgradeCost(type)
         );
         handles.campRedDot.active = bladeAffordable || upgradeAffordable;
@@ -537,4 +595,6 @@ export function refreshMainMenuUIView(ctx: MainMenuContext) {
             save.lastSignInDate !== ctx.getLocalDateString();
     }
     if (handles.dailyTaskRedDot) handles.dailyTaskRedDot.active = ctx.hasClaimableDailyTaskReward();
+    if (handles.galleryRedDot) handles.galleryRedDot.active = ctx.hasClaimableAchievement();
+    if (handles.dailyChallengeRedDot) handles.dailyChallengeRedDot.active = !ctx.isDailyChallengeClearedToday();
 }

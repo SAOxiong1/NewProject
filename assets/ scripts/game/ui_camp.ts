@@ -140,18 +140,23 @@ export function openCampModalView(ctx: CampModalContext) {
         traitLabel.overflow = Label.Overflow.SHRINK;
     }
 
-    host.createLabel(panel, '永久养成（跨关卡保存）', 0, 204, 18, THEME.HIGHLIGHT_GOLD);
+    host.createLabel(panel, '永久养成（英雄 · 军团 · 城防）', 0, 204, 18, THEME.HIGHLIGHT_GOLD);
     handles.upgradeLabels = {};
     handles.upgradeButtons = {};
     const upgrades: { type: PermanentUpgrade; x: number; y: number; title: string }[] = [
-        { type: 'health', x: -164, y: 142, title: '英雄基础生命' },
-        { type: 'attack', x: 164, y: 142, title: '英雄基础攻击' },
-        { type: 'weapon', x: -164, y: 46, title: '当前武器等级' },
-        { type: 'skill', x: 164, y: 46, title: '技能威力' }
+        { type: 'health', x: -218, y: 144, title: '英雄生命' },
+        { type: 'attack', x: 0, y: 144, title: '英雄攻击' },
+        { type: 'weapon', x: 218, y: 144, title: '武器精炼' },
+        { type: 'skill', x: -218, y: 54, title: '技能威力' },
+        { type: 'legion', x: 0, y: 54, title: '军团训练' },
+        { type: 'fortress', x: 218, y: 54, title: '城防加固' }
     ];
     for (const upgrade of upgrades) {
-        const btn = host.createStyledButton(panel, `Permanent_${upgrade.type}`, upgrade.x, upgrade.y, 312, 84, () => ctx.onBuyPermanentUpgrade(upgrade.type), THEME.ALLY_GREEN);
-        const label = host.createLabel(btn.node, '', 0, 0, 16, THEME.TEXT_WARM_WHITE);
+        const btn = host.createStyledButton(panel, `Permanent_${upgrade.type}`, upgrade.x, upgrade.y, 204, 78, () => ctx.onBuyPermanentUpgrade(upgrade.type), THEME.ALLY_GREEN);
+        const label = host.createLabel(btn.node, '', 0, 0, 14, THEME.TEXT_WARM_WHITE);
+        label.node.getComponent(UITransform)!.setContentSize(192, 64);
+        label.lineHeight = 20;
+        label.overflow = Label.Overflow.SHRINK;
         handles.upgradeLabels[upgrade.type] = label;
         handles.upgradeButtons[upgrade.type] = btn;
     }
@@ -236,12 +241,22 @@ export function refreshCampModalUI(ctx: CampModalContext) {
         }
     }
     const upgradeTitles: Record<PermanentUpgrade, string> = {
-        health: `基础生命 Lv.${save.healthLevel}`,
-        attack: `基础攻击 Lv.${save.attackLevel}`,
-        weapon: `武器等级 Lv.${save.weaponLevel}`,
-        skill: `技能威力 Lv.${save.skillPowerLevel}`
+        health: `英雄生命 Lv.${save.healthLevel}`,
+        attack: `英雄攻击 Lv.${save.attackLevel}`,
+        weapon: `武器精炼 Lv.${save.weaponLevel}`,
+        skill: `技能威力 Lv.${save.skillPowerLevel}`,
+        legion: `军团训练 Lv.${save.legionLevel ?? 0}`,
+        fortress: `城防加固 Lv.${save.fortressLevel ?? 0}`
     };
-    for (const type of ['health', 'attack', 'weapon', 'skill'] as PermanentUpgrade[]) {
+    const upgradeHints: Record<PermanentUpgrade, string> = {
+        health: `生命+${save.healthLevel * 22}`,
+        attack: `攻击+${save.attackLevel * 10}%`,
+        weapon: `武伤+${save.weaponLevel * 7}%`,
+        skill: `技伤+${save.skillPowerLevel * 16}%`,
+        legion: `兵血攻+${(save.legionLevel ?? 0) * 10}%`,
+        fortress: `城门+${(save.fortressLevel ?? 0) * 25}`
+    };
+    for (const type of ['health', 'attack', 'weapon', 'skill', 'legion', 'fortress'] as PermanentUpgrade[]) {
         const label = handles.upgradeLabels[type];
         const btn = handles.upgradeButtons[type];
         if (!label) continue;
@@ -249,8 +264,8 @@ export function refreshCampModalUI(ctx: CampModalContext) {
         const max = ctx.getUpgradeMaxLevel(type);
         const cost = ctx.getUpgradeCost(type);
         label.string = level >= max
-            ? `${upgradeTitles[type]}\n已满级`
-            : `${upgradeTitles[type]}\n升级 ${cost} 金`;
+            ? `${upgradeTitles[type]}\n${upgradeHints[type]} · 已满级`
+            : `${upgradeTitles[type]}\n${upgradeHints[type]} · ${cost}金`;
         if (btn) {
             host.setButtonState(btn, level >= max ? 'selected' : (save.gold >= cost ? 'available' : 'disabled'));
         }

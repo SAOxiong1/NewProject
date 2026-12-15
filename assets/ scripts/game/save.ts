@@ -1,8 +1,8 @@
 import { sys } from 'cc';
-import { DAILY_AD_GOLD_LIMIT, DAILY_TASKS } from './config';
-import type { SaveData, SkillType } from './types';
+import { DAILY_AD_GOLD_LIMIT, DAILY_TASKS, ENEMY_TYPES } from './config';
+import type { EnemyType, SaveData, SkillType } from './types';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 export const SAVE_MIGRATIONS: Partial<Record<number, (data: Partial<SaveData>) => Partial<SaveData>>> = {
     1: (data) => ({
@@ -21,6 +21,16 @@ export const SAVE_MIGRATIONS: Partial<Record<number, (data: Partial<SaveData>) =
         ...data,
         bgmEnabled: data.bgmEnabled ?? (data.soundEnabled !== false),
         sfxEnabled: data.sfxEnabled ?? (data.soundEnabled !== false)
+    }),
+    4: (data) => ({
+        ...data,
+        totalKills: data.totalKills ?? 0,
+        totalClears: data.totalClears ?? 0,
+        totalSummons: data.totalSummons ?? 0,
+        perfectClears: data.perfectClears ?? 0,
+        dailyChallengeCleared: data.dailyChallengeCleared ?? false,
+        dailyChallengeClears: data.dailyChallengeClears ?? 0,
+        achievementClaimed: Array.isArray(data.achievementClaimed) ? data.achievementClaimed : []
     })
 };
 
@@ -153,6 +163,8 @@ export function loadSaveIntoTarget(
         target.attackLevel = Math.min(10, nonNegativeInteger(parsed.attackLevel, 0));
         target.weaponLevel = Math.min(10, nonNegativeInteger(parsed.weaponLevel, 0));
         target.skillPowerLevel = Math.min(10, nonNegativeInteger(parsed.skillPowerLevel, 0));
+        target.legionLevel = Math.min(10, nonNegativeInteger(parsed.legionLevel, 0));
+        target.fortressLevel = Math.min(10, nonNegativeInteger(parsed.fortressLevel, 0));
         target.lastSidebarRewardDate =
             typeof parsed.lastSidebarRewardDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.lastSidebarRewardDate)
                 ? parsed.lastSidebarRewardDate
@@ -164,6 +176,80 @@ export function loadSaveIntoTarget(
             isSkillType(firstSkill) && isSkillUnlocked(firstSkill) ? firstSkill : 'shotgunBlast',
             isSkillType(secondSkill) && isSkillUnlocked(secondSkill) && secondSkill !== firstSkill ? secondSkill : null
         ];
+        target.totalKills = nonNegativeInteger(parsed.totalKills, 0);
+        target.totalClears = nonNegativeInteger(parsed.totalClears, 0);
+        target.totalSummons = nonNegativeInteger(parsed.totalSummons, 0);
+        target.perfectClears = nonNegativeInteger(parsed.perfectClears, 0);
+        target.dailyChallengeDate =
+            typeof parsed.dailyChallengeDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.dailyChallengeDate)
+                ? parsed.dailyChallengeDate
+                : undefined;
+        target.dailyChallengeCleared = parsed.dailyChallengeCleared === true;
+        target.dailyChallengeClears = nonNegativeInteger(parsed.dailyChallengeClears, 0);
+        target.achievementClaimed = Array.isArray(parsed.achievementClaimed)
+            ? parsed.achievementClaimed.filter((item): item is string => typeof item === 'string')
+            : [];
+        target.tutorialDone = parsed.tutorialDone === true;
+        const starsRecord: Record<number, number> = {};
+        if (parsed.stageStars && typeof parsed.stageStars === 'object' && !Array.isArray(parsed.stageStars)) {
+            for (const [key, val] of Object.entries(parsed.stageStars)) {
+                const stageNum = Number(key);
+                if (Number.isInteger(stageNum) && stageNum >= 1 && stageNum <= 30 && typeof val === 'number') {
+                    starsRecord[stageNum] = Math.max(1, Math.min(3, Math.floor(val)));
+                }
+            }
+        } else if (target.maxCompletedStage > 0) {
+            for (let s = 1; s <= target.maxCompletedStage; s++) {
+                starsRecord[s] = 1;
+            }
+        }
+        target.stageStars = starsRecord;
+        target.starChestsClaimed = Array.isArray(parsed.starChestsClaimed)
+            ? parsed.starChestsClaimed.filter((item): item is number => typeof item === 'number' && Number.isInteger(item))
+            : [];
+        const enemyKillsRecord: Partial<Record<EnemyType, number>> = {};
+        if (parsed.enemyKills && typeof parsed.enemyKills === 'object' && !Array.isArray(parsed.enemyKills)) {
+            for (const type of ENEMY_TYPES) {
+                enemyKillsRecord[type] = nonNegativeInteger((parsed.enemyKills as Record<string, unknown>)[type], 0);
+            }
+        }
+        target.enemyKills = enemyKillsRecord;
+        const enemyMilestoneRecord: Partial<Record<EnemyType, number[]>> = {};
+        if (
+            parsed.enemyMilestoneClaimed &&
+            typeof parsed.enemyMilestoneClaimed === 'object' &&
+            !Array.isArray(parsed.enemyMilestoneClaimed)
+        ) {
+            for (const type of ENEMY_TYPES) {
+                const rawArr = (parsed.enemyMilestoneClaimed as Record<string, unknown>)[type];
+                if (Array.isArray(rawArr)) {
+                    enemyMilestoneRecord[type] = rawArr.filter(
+                        (item): item is number => typeof item === 'number' && Number.isInteger(item) && item > 0
+                    );
+                }
+            }
+        }
+        target.enemyMilestoneClaimed = enemyMilestoneRecord;
+        const endlessHistory: { wave: number; date: string; weapon: 'shotgun' | 'blade' }[] = [];
+        if (Array.isArray(parsed.endlessRankHistory)) {
+            for (const entry of parsed.endlessRankHistory) {
+                if (
+                    entry &&
+                    typeof entry === 'object' &&
+                    typeof entry.wave === 'number' &&
+                    Number.isInteger(entry.wave) &&
+                    entry.wave > 0 &&
+                    typeof entry.date === 'string'
+                ) {
+                    endlessHistory.push({
+                        wave: entry.wave,
+                        date: entry.date.slice(0, 16),
+                        weapon: entry.weapon === 'blade' ? 'blade' : 'shotgun'
+                    });
+                }
+            }
+        }
+        target.endlessRankHistory = endlessHistory.slice(0, 10);
 
         return { preserveUnsupportedSave: false, needsWriteBack: needsMigration };
     } catch (e) {

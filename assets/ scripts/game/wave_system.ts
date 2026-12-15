@@ -1,0 +1,147 @@
+import { DAILY_CHALLENGE_WAVES, ENEMY_CONFIG } from './config';
+import type { EndlessAffixType, EnemyType } from './types';
+
+export interface WaveScaleParams {
+    currentStage: number;
+    wave: number;
+    endlessMode: boolean;
+    dailyChallengeMode: boolean;
+}
+
+export interface EnemyScaleInput extends WaveScaleParams {
+    type: EnemyType;
+    elite: boolean;
+    boss: boolean;
+    hasAffix: (affix: EndlessAffixType) => boolean;
+    earlyStageSilverBonus: number;
+    earlyStageEliteSilverBonus: number;
+}
+
+export interface EnemyScaledStats {
+    hp: number;
+    speed: number;
+    reward: number;
+    goldReward: number;
+    gateDamage: number;
+    attackDamage: number;
+    attackCooldown: number;
+    damageReduction: number;
+}
+
+export function getWavesPerStage(currentStage: number, dailyChallengeMode: boolean): number {
+    if (dailyChallengeMode) return DAILY_CHALLENGE_WAVES;
+    return 3 + Math.floor((currentStage - 1) / 5);
+}
+
+export function getEliteChanceForWave(currentStage: number, wave: number, endlessMode: boolean): number {
+    // 从第 6 关起平滑递增波次精英加成，避免第 8 关出现阶梯突增
+    const stageWaveBonusRate = Math.min(0.05, Math.max(0, currentStage - 5) * 0.008);
+    const waveBonus = endlessMode
+        ? wave * 0.004
+        : Math.max(0, wave - 2) * stageWaveBonusRate;
+    return Math.min(0.62, 0.1 + currentStage * 0.012 + waveBonus);
+}
+
+export function getWaveClearSilverReward(currentStage: number, wave: number, endlessMode: boolean): number {
+    if (endlessMode || currentStage < 8) return 0;
+    return Math.min(
+        7,
+        2 + Math.floor((currentStage - 8) / 8) + Math.max(0, wave - 3)
+    );
+}
+
+export function isBossWave(
+    currentStage: number,
+    wave: number,
+    endlessMode: boolean,
+    dailyChallengeMode: boolean
+): boolean {
+    if (endlessMode) return wave % 5 === 0;
+    if (dailyChallengeMode) return wave === DAILY_CHALLENGE_WAVES;
+    const isFinalWave = wave === getWavesPerStage(currentStage, false);
+    if (!isFinalWave) return false;
+    // 第 3 关加入教学型先锋首领 Boss，前移前 3 分钟高潮战体验；之后每 5 关出现守关大 Boss
+    return currentStage === 3 || currentStage % 5 === 0;
+}
+
+export function getWaveSpawnTotal(
+    currentStage: number,
+    wave: number,
+    endlessMode: boolean,
+    dailyChallengeMode: boolean
+): number {
+    if (endlessMode) {
+        return 4 + Math.floor(wave * 0.75) + Math.floor(currentStage / 5);
+    }
+    if (dailyChallengeMode) {
+        return 5 + Math.floor(currentStage / 4) + wave;
+    }
+    return 4 + Math.floor(currentStage / 4) + wave;
+}
+
+export function getEnemySpawnInterval(currentStage: number, wave: number): number {
+    return Math.max(0.26, 1.05 - currentStage * 0.012 - wave * 0.008);
+}
+
+export function computeEnemyScaledStats(input: EnemyScaleInput): EnemyScaledStats {
+    const config = ENEMY_CONFIG[input.type];
+    // 统一平滑增长曲线，移除第 8 关突变阶梯，中后期依然保留渐进挑战压力
+    const stageHpGrowth = 0.062;
+    const stageScale = 1 + Math.max(0, input.currentStage - 1) * stageHpGrowth;
+    const campaignWaveStep = 0.045 + Math.min(0.08, Math.max(0, input.currentStage - 5) * 0.008);
+    const waveScale = 1 + Math.max(0, input.wave - 1) * (input.endlessMode ? 0.075 : campaignWaveStep);
+    const difficultyScale = 1 + (input.currentStage - 1) * 0.025 + (input.endlessMode ? input.wave * 0.01 : 0);
+
+    const isIntroBoss = input.boss && !input.endlessMode && !input.dailyChallengeMode && input.currentStage === 3;
+    const hpAffixMult = input.hasAffix('arcaneSurge') ? 1.25 : 1;
+    const bossHpMult = isIntroBoss ? 2.2 : 3.2;
+    const hp = config.hp * stageScale * waveScale * (input.boss ? bossHpMult : input.elite ? 2.8 : 1) * hpAffixMult;
+
+    const frenzy = input.hasAffix('frenzyEnemies');
+    const speedAffixMult = frenzy ? 1.2 : 1;
+    const silverAffixMult = frenzy ? 1.25 : 1;
+
+    const isEarlyStage = !input.endlessMode && !input.dailyChallengeMode && input.currentStage <= 3;
+    const baseReward = input.boss
+        ? config.silverReward * 2
+        : input.elite
+            ? Math.ceil(config.silverReward * 1.6) + (isEarlyStage ? input.earlyStageEliteSilverBonus : 0)
+            : config.silverReward + (isEarlyStage ? input.earlyStageSilverBonus : 0);
+
+    const speed = Math.min(
+        115,
+        config.speed
+            * (1 + (input.currentStage - 1) * 0.008 + (input.endlessMode ? input.wave * 0.006 : 0))
+            * (input.boss ? 0.9 : input.elite ? 0.82 : 1)
+            * speedAffixMult
+    );
+
+    const goldReward = input.boss
+        ? config.goldReward * 3 + input.currentStage * 2
+        : input.elite
+            ? config.goldReward * 2
+            : config.goldReward;
+
+    const bossGateDmgMult = isIntroBoss ? 1.55 : 2.3;
+    const bossAtkDmgMult = isIntroBoss ? 1.45 : 2;
+    const gateDamage = Math.ceil(config.gateDamage * (input.boss ? bossGateDmgMult : input.elite ? 1.35 : 1) * difficultyScale);
+    const attackDamage = Math.ceil(config.attackDamage * (input.boss ? bossAtkDmgMult : input.elite ? 1.35 : 1) * difficultyScale);
+    const attackCooldown = config.attackCooldown
+        * (input.boss ? 0.78 : input.elite ? 0.9 : 1)
+        * (frenzy ? 0.83 : 1);
+    const damageReduction = Math.min(
+        0.75,
+        config.damageReduction + (input.hasAffix('armoredHorde') ? 0.2 : 0)
+    );
+
+    return {
+        hp,
+        speed,
+        reward: Math.ceil(baseReward * silverAffixMult),
+        goldReward,
+        gateDamage,
+        attackDamage,
+        attackCooldown,
+        damageReduction
+    };
+}

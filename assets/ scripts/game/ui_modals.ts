@@ -1,5 +1,13 @@
 import { Color, Graphics, Label, Node, SpriteFrame, UITransform } from 'cc';
-import { DAILY_TASKS, SIGN_IN_REWARDS, THEME } from './config';
+import {
+    DAILY_CHALLENGE_REWARD_GOLD,
+    DAILY_CHALLENGE_UNLOCK_STAGE,
+    DAILY_TASKS,
+    ENDLESS_UNLOCK_STAGE,
+    SIGN_IN_REWARDS,
+    STAGE_STAR_CHESTS,
+    THEME
+} from './config';
 import type { ButtonState, ModalType, SaveData, UIButtonHandle, UIButtonVariant } from './types';
 
 export interface ModalHost {
@@ -69,9 +77,12 @@ export interface StageSelectModalContext {
     setStagePage: (page: number) => void;
     currentStage: number;
     endlessMode: boolean;
+    dailyChallengeClearedToday: boolean;
     stageNames: readonly string[];
     onStartCampaign: (stage: number) => void;
     onStartEndless: () => void;
+    onStartDailyChallenge: () => void;
+    onClaimStarChest: (starsTarget: number) => void;
 }
 
 export function createModalOverlay(host: ModalHost, name: string, modalType: ModalType, alpha = 230): Node | null {
@@ -195,65 +206,138 @@ export function openStageSelectModalView(ctx: StageSelectModalContext) {
     const overlay = createModalOverlay(host, 'StageSelectOverlay', 'stageSelect', 225);
     if (!overlay) return;
 
-    const panel = host.createPanel(overlay, 'StageSelectPanel', 0, -24, 684, 1020, true, true);
-    const title = host.createLabel(panel, '', 0, 434, 28, THEME.HIGHLIGHT_GOLD);
-    const close = host.createStyledButton(panel, 'StageSelectClose', 280, 434, 84, 84, () => host.closeModal(), THEME.ENEMY_RED);
+    const panel = host.createPanel(overlay, 'StageSelectPanel', 0, -10, 684, 1080, true, true);
+    const title = host.createLabel(panel, '', 0, 474, 28, THEME.HIGHLIGHT_GOLD);
+    const close = host.createStyledButton(panel, 'StageSelectClose', 280, 474, 84, 72, () => host.closeModal(), THEME.ENEMY_RED);
     host.createLabel(close.node, '关闭', 0, 0, 16, THEME.TEXT_WARM_WHITE);
+
+    const starsMap = save.stageStars || {};
+    let totalStars = 0;
+    for (let s = 1; s <= 30; s++) {
+        totalStars += starsMap[s] || 0;
+    }
 
     for (let index = 0; index < 10; index++) {
         const stage = ctx.stagePage * 10 + index + 1;
         const column = index % 2;
         const row = Math.floor(index / 2);
         const x = column === 0 ? -164 : 164;
-        const y = 330 - row * 98;
+        const y = 376 - row * 90;
         const unlocked = stage <= Math.min(30, save.maxCompletedStage + 1);
         const isCurrent = stage === ctx.currentStage && !ctx.endlessMode;
+        const stars = starsMap[stage] || 0;
+        const starText = stars > 0 ? `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}` : '☆☆☆';
         const btn = host.createStyledButton(
             panel,
             `Stage_${stage}`,
             x,
             y,
             312,
-            84,
+            78,
             () => {
                 if (!unlocked) return;
                 ctx.onStartCampaign(stage);
             },
             THEME.ALLY_GREEN
         );
-        const name = host.createLabel(btn.node, '', 0, 0, 15, THEME.TEXT_WARM_WHITE);
+        const name = host.createLabel(btn.node, '', 0, 0, 14, THEME.TEXT_WARM_WHITE);
         name.string = unlocked
-            ? `${stage}. ${ctx.stageNames[stage - 1]}`
+            ? `${stage}. ${ctx.stageNames[stage - 1]}\n${stars > 0 ? starText : '未通关'}`
             : `锁定 ${stage}. ${ctx.stageNames[stage - 1]}\n通关第 ${stage - 1} 关解锁`;
+        name.lineHeight = 20;
         host.setButtonState(btn, !unlocked ? 'disabled' : (isCurrent ? 'selected' : 'normal'));
     }
 
-    const previous = host.createStyledButton(panel, 'PreviousPage', -200, -170, 150, 84, () => {
+    const previous = host.createStyledButton(panel, 'PreviousPage', -200, -104, 150, 68, () => {
         ctx.setStagePage(Math.max(0, ctx.stagePage - 1));
         openStageSelectModalView({ ...ctx, stagePage: Math.max(0, ctx.stagePage - 1) });
     }, THEME.SILVER_BLUE);
     host.createLabel(previous.node, '上一页', 0, 0, 16, THEME.TEXT_WARM_WHITE);
     host.setButtonState(previous, ctx.stagePage > 0 ? 'normal' : 'disabled');
 
-    const pageLabel = host.createLabel(panel, '', 0, -170, 16, THEME.TEXT_WARM_WHITE);
-    const next = host.createStyledButton(panel, 'NextPage', 200, -170, 150, 84, () => {
+    const pageLabel = host.createLabel(panel, '', 0, -104, 16, THEME.TEXT_WARM_WHITE);
+    const next = host.createStyledButton(panel, 'NextPage', 200, -104, 150, 68, () => {
         ctx.setStagePage(Math.min(2, ctx.stagePage + 1));
         openStageSelectModalView({ ...ctx, stagePage: Math.min(2, ctx.stagePage + 1) });
     }, THEME.SILVER_BLUE);
     host.createLabel(next.node, '下一页', 0, 0, 16, THEME.TEXT_WARM_WHITE);
     host.setButtonState(next, ctx.stagePage < 2 ? 'normal' : 'disabled');
 
-    const endlessUnlocked = save.maxCompletedStage >= 30;
-    const endless = host.createStyledButton(panel, 'EndlessEntry', 0, -278, 420, 84, () => ctx.onStartEndless(), THEME.GOLD_AMBER);
+    const endlessUnlocked = save.maxCompletedStage >= ENDLESS_UNLOCK_STAGE;
+    const endless = host.createStyledButton(panel, 'EndlessEntry', -154, -200, 292, 76, () => ctx.onStartEndless(), THEME.GOLD_AMBER);
     host.createLabel(
         endless.node,
-        endlessUnlocked ? `进入极限模式 · 最高 ${save.highestEndlessWave} 波` : '通关第 30 关解锁极限模式',
+        endlessUnlocked ? `无尽守城 · 最高${save.highestEndlessWave}波` : `第${ENDLESS_UNLOCK_STAGE}关解锁无尽`,
         0,
         0,
-        18,
+        16,
         THEME.TEXT_WARM_WHITE
     );
     host.setButtonState(endless, endlessUnlocked ? 'available' : 'disabled');
+
+    const dailyUnlocked = save.maxCompletedStage >= DAILY_CHALLENGE_UNLOCK_STAGE;
+    const dailyBtn = host.createStyledButton(panel, 'DailyChallengeEntry', 154, -200, 292, 76, () => ctx.onStartDailyChallenge(), THEME.ALLY_GREEN);
+    host.createLabel(
+        dailyBtn.node,
+        !dailyUnlocked
+            ? `第${DAILY_CHALLENGE_UNLOCK_STAGE}关解锁每日挑战`
+            : ctx.dailyChallengeClearedToday
+                ? '每日挑战 · 今日已通关'
+                : `每日挑战 · +${DAILY_CHALLENGE_REWARD_GOLD}金`,
+        0,
+        0,
+        16,
+        THEME.TEXT_WARM_WHITE
+    );
+    host.setButtonState(dailyBtn, dailyUnlocked ? (ctx.dailyChallengeClearedToday ? 'selected' : 'available') : 'disabled');
+
+    const starBarPanel = host.createPanel(panel, 'StarProgressPanel', 0, -288, 620, 56, false, false);
+    const starTitle = host.createLabel(starBarPanel, `★ 战役总星级：${totalStars} / 90`, -178, 12, 15, THEME.HIGHLIGHT_GOLD);
+    starTitle.node.getComponent(UITransform)!.setContentSize(250, 24);
+    const starHint = host.createLabel(starBarPanel, '满血3★ · ≥60%血2★ · 通关1★', 132, 12, 13, THEME.TEXT_WARM_GRAY);
+    starHint.node.getComponent(UITransform)!.setContentSize(310, 24);
+    const barNode = host.createNode(starBarPanel, 'StarBarTrack', 0, -13);
+    const bg = barNode.addComponent(Graphics);
+    bg.fillColor = new Color(18, 22, 30, 230);
+    bg.roundRect(-292, -6, 584, 12, 6);
+    bg.fill();
+    const fillW = Math.round(584 * Math.min(1, totalStars / 90));
+    if (fillW > 0) {
+        bg.fillColor = THEME.GOLD_AMBER;
+        bg.roundRect(-292, -6, Math.max(8, fillW), 12, 6);
+        bg.fill();
+    }
+
+    const claimedChests = new Set(save.starChestsClaimed || []);
+    STAGE_STAR_CHESTS.forEach((chest, idx) => {
+        const cx = -234 + idx * 156;
+        const claimed = claimedChests.has(chest.stars);
+        const canClaim = !claimed && totalStars >= chest.stars;
+        const chestBtn = host.createStyledButton(
+            panel,
+            `StarChest_${chest.stars}`,
+            cx,
+            -380,
+            144,
+            92,
+            () => {
+                if (!canClaim) return;
+                ctx.onClaimStarChest(chest.stars);
+            },
+            canClaim ? THEME.ALLY_GREEN : THEME.GOLD_AMBER
+        );
+        const statusStr = claimed ? '已领取' : canClaim ? '点击领取' : '未达成';
+        const chestLbl = host.createLabel(
+            chestBtn.node,
+            `${chest.stars}★ 宝箱\n+${chest.rewardGold}金\n${statusStr}`,
+            0,
+            0,
+            13,
+            canClaim ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_WHITE
+        );
+        chestLbl.lineHeight = 22;
+        host.setButtonState(chestBtn, claimed ? 'selected' : canClaim ? 'available' : 'disabled');
+    });
 
     title.string = `战役选关  ${ctx.stagePage + 1}/3`;
     pageLabel.string = `最高通关：${save.maxCompletedStage}/30`;

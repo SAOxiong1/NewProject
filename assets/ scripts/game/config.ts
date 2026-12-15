@@ -1,8 +1,53 @@
 import { Color } from 'cc';
-import type { EnemyConfig, EnemyType, RoguelikeUpgradeType, SkillType } from './types';
+import type {
+    AchievementConfig,
+    EndlessAffixConfig,
+    EndlessAffixType,
+    EnemyConfig,
+    EnemyType,
+    RoguelikeUpgradeType,
+    RoguelikeResonanceConfig,
+    SkillType,
+    SoldierSynergyConfig,
+    SoldierSynergyId
+} from './types';
 
 export const ROGUELIKE_UPGRADE_POOL: RoguelikeUpgradeType[] = [
-    'heroPower', 'barracksDiscount', 'soldierFrenzy', 'gateFortitude', 'skillMastery', 'archerVolley', 'infantryThorns'
+    'heroPower',
+    'barracksDiscount',
+    'soldierFrenzy',
+    'gateFortitude',
+    'skillMastery',
+    'archerVolley',
+    'infantryThorns',
+    'heroRapidFire',
+    'ricochetShot',
+    'gateThorns',
+    'skillEcho',
+    'executeCrit'
+];
+
+export const TRANSFORMATIVE_ROGUELIKE_UPGRADES: ReadonlySet<RoguelikeUpgradeType> = new Set([
+    'archerVolley',
+    'infantryThorns',
+    'heroRapidFire',
+    'ricochetShot',
+    'gateThorns',
+    'skillEcho',
+    'executeCrit'
+]);
+
+export const ENDLESS_UNLOCK_STAGE = 5;
+export const DAILY_CHALLENGE_UNLOCK_STAGE = 3;
+export const DAILY_CHALLENGE_WAVES = 5;
+export const DAILY_CHALLENGE_REWARD_GOLD = 150;
+
+export const ENDLESS_AFFIX_KEYS: EndlessAffixType[] = [
+    'frenzyEnemies',
+    'armoredHorde',
+    'silverRush',
+    'arcaneSurge',
+    'volatileFoes'
 ];
 
 export const THEME = {
@@ -29,6 +74,12 @@ export const THEME = {
 export const ENEMY_TYPES: EnemyType[] = [
     'club', 'archer', 'spear', 'swordShield', 'axe', 'flail', 'trident', 'imp', 'drum'
 ];
+
+export const ENEMY_KILL_MILESTONES = [
+    { target: 50, rewardGold: 60, bonusPct: 2 },
+    { target: 200, rewardGold: 150, bonusPct: 4 },
+    { target: 500, rewardGold: 320, bonusPct: 6 }
+] as const;
 
 export const ENEMY_CONFIG: Record<EnemyType, EnemyConfig> = {
     club: {
@@ -122,6 +173,12 @@ export const SKILL_GALLERY_EFFECTS: Record<SkillType, string> = {
 
 export const DAILY_AD_GOLD_LIMIT = 5;
 export const DAILY_AD_GOLD_REWARD = 100;
+export const STAGE_STAR_CHESTS = [
+    { stars: 15, rewardGold: 120 },
+    { stars: 30, rewardGold: 220 },
+    { stars: 60, rewardGold: 400 },
+    { stars: 90, rewardGold: 800 }
+] as const;
 export const REWARDED_VIDEO_AD_UNIT_ID = 'replace-with-douyin-ad-unit-id';
 export const SIGN_IN_REWARDS = [60, 80, 100, 120, 150, 180, 300] as const;
 
@@ -137,3 +194,97 @@ export const BATTLEFIELD_LEFT = -DESIGN_SCREEN_WIDTH / 2;
 export const BATTLEFIELD_RIGHT = BATTLEFIELD_LEFT + BATTLEFIELD_WIDTH;
 export const ENEMY_SPAWN_X = BATTLEFIELD_RIGHT - 120;
 export const ENEMY_CAVE_X = BATTLEFIELD_RIGHT - 50;
+
+export const ENDLESS_AFFIXES: Record<EndlessAffixType, EndlessAffixConfig> = {
+    frenzyEnemies: {
+        id: 'frenzyEnemies',
+        name: '嗜血狂潮',
+        desc: '敌军移速攻速 +20%，但击杀银锭掉落 +25%',
+        color: THEME.ENEMY_RED
+    },
+    armoredHorde: {
+        id: 'armoredHorde',
+        name: '铁甲重围',
+        desc: '敌军获得 20% 减伤，每波结束城门回复 15 耐久',
+        color: THEME.SILVER_BLUE
+    },
+    silverRush: {
+        id: 'silverRush',
+        name: '赏金号角',
+        desc: '银锭自然回复 +50%，士兵召唤消耗 -2',
+        color: THEME.GOLD_AMBER
+    },
+    arcaneSurge: {
+        id: 'arcaneSurge',
+        name: '魔力涌动',
+        desc: '英雄技能冷却 -25%，敌军生命 +25%',
+        color: new Color(156, 124, 240, 255)
+    },
+    volatileFoes: {
+        id: 'volatileFoes',
+        name: '爆裂亡灵',
+        desc: '敌军阵亡时引爆周围同类，造成范围伤害',
+        color: new Color(238, 128, 62, 255)
+    }
+};
+
+export const ACHIEVEMENTS: readonly AchievementConfig[] = [
+    { id: 'kill_100', title: '初出茅庐', desc: '累计击杀 100 名敌人', metric: 'totalKills', target: 100, rewardGold: 60 },
+    { id: 'kill_500', title: '百战沙场', desc: '累计击杀 500 名敌人', metric: 'totalKills', target: 500, rewardGold: 120 },
+    { id: 'kill_2000', title: '千军破阵', desc: '累计击杀 2000 名敌人', metric: 'totalKills', target: 2000, rewardGold: 250 },
+    { id: 'perfect_1', title: '铜墙铁壁', desc: '达成 1 次无伤守城（通关时城门满血）', metric: 'perfectClears', target: 1, rewardGold: 100 },
+    { id: 'perfect_5', title: '不动如山', desc: '达成 5 次无伤守城（通关时城门满血）', metric: 'perfectClears', target: 5, rewardGold: 220 },
+    { id: 'unlock_all_soldiers', title: '军团统帅', desc: '解锁全部 6 种我方兵种', metric: 'unlockedSoldiers', target: 6, rewardGold: 180 },
+    { id: 'summon_200', title: '兵海战术', desc: '累计召唤 200 名士兵', metric: 'totalSummons', target: 200, rewardGold: 100 },
+    { id: 'endless_10', title: '无尽守望', desc: '在无尽模式坚持至第 10 波', metric: 'highestEndlessWave', target: 10, rewardGold: 150 },
+    { id: 'endless_25', title: '传奇守城者', desc: '在无尽模式坚持至第 25 波', metric: 'highestEndlessWave', target: 25, rewardGold: 350 },
+    { id: 'daily_1', title: '日行一胜', desc: '完成 1 次每日挑战', metric: 'dailyChallengeClears', target: 1, rewardGold: 120 }
+];
+
+export const SOLDIER_SYNERGIES: Record<SoldierSynergyId, SoldierSynergyConfig> = {
+    shieldSpear: {
+        id: 'shieldSpear',
+        name: '盾枪阵',
+        shortDesc: '前排减伤15% · 长枪穿透+15%',
+        color: THEME.SILVER_BLUE
+    },
+    holyCrusade: {
+        id: 'holyCrusade',
+        name: '神圣十字军',
+        shortDesc: '治疗附带+25%攻速',
+        color: THEME.HIGHLIGHT_GOLD
+    },
+    archerNetwork: {
+        id: 'archerNetwork',
+        name: '远程火力网',
+        shortDesc: '弓手射程+40 · 20%暴击',
+        color: THEME.ALLY_GREEN
+    }
+};
+
+export const ROGUELIKE_RESONANCES: readonly RoguelikeResonanceConfig[] = [
+    {
+        id: 'shrapnelBounce',
+        name: '散射破片',
+        requires: ['heroPower', 'ricochetShot'],
+        requireLabel: '散弹/刀波增幅 + 弹射弹幕',
+        desc: '子弹/箭矢触发弹射时，额外迸射 2 枚 40% 伤害分裂破片',
+        color: THEME.HIGHLIGHT_GOLD
+    },
+    {
+        id: 'thornsShockwave',
+        name: '反震壁垒',
+        requires: ['infantryThorns', 'gateThorns'],
+        requireLabel: '铁盾反伤 + 荆棘城墙',
+        desc: '步兵触发反伤时，额外对周围 110px 敌军造成 45% 反震伤害',
+        color: THEME.SILVER_BLUE
+    },
+    {
+        id: 'arcaneBarrage',
+        name: '奥术雷罚',
+        requires: ['skillEcho', 'executeCrit'],
+        requireLabel: '奥术回响 + 处决暴击',
+        desc: '释放任意主动技能时，额外对最高血量敌军降下奥术雷击',
+        color: new Color(188, 132, 255, 255)
+    }
+];

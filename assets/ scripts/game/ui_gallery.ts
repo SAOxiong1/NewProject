@@ -1,13 +1,15 @@
 import { Color, Graphics, Label, Node, Sprite, SpriteFrame, UIOpacity, UITransform } from 'cc';
 import {
+    ACHIEVEMENTS,
     ENEMY_CONFIG,
     ENEMY_GALLERY_HINTS,
     ENEMY_GALLERY_NAMES,
+    ENEMY_KILL_MILESTONES,
     ENEMY_TYPES,
     SKILL_GALLERY_EFFECTS,
     THEME
 } from './config';
-import type { EnemyType, SaveData, SkillType, SoldierType, UIButtonHandle } from './types';
+import type { AchievementMetric, EnemyType, SaveData, SkillType, SoldierType, UIButtonHandle } from './types';
 import { createModalOverlay, type ModalHost } from './ui_modals';
 
 export interface GalleryModalContext {
@@ -28,6 +30,10 @@ export interface GalleryModalContext {
     getCleanUnitFrame: (frame: SpriteFrame) => SpriteFrame;
     drawSoldierIcon: (node: Node, type: SoldierType) => void;
     drawSkillIcon: (node: Node, skill: SkillType, size?: number) => void;
+    getAchievementProgress: (metric: AchievementMetric) => number;
+    onClaimAchievement: (id: string) => boolean;
+    getEnemyBonusPct: (type: EnemyType) => number;
+    onClaimEnemyMilestone: (type: EnemyType) => boolean;
 }
 
 export function openGalleryModalView(ctx: GalleryModalContext) {
@@ -40,24 +46,29 @@ export function openGalleryModalView(ctx: GalleryModalContext) {
     const close = host.createStyledButton(panel, 'GalleryClose', 270, 466, 84, 84, () => host.closeModal(), THEME.ENEMY_RED);
     host.createLabel(close.node, '关闭', 0, 0, 15, THEME.TEXT_WARM_WHITE);
 
-    const categoryNames = ['我方兵种', '英雄技能', '敌军图鉴'];
+    const categoryNames = ['我方兵种', '英雄技能', '敌军图鉴', '里程碑'];
     const tabButtons: UIButtonHandle[] = [];
     const tabLabels: Label[] = [];
     const tabBorders: Node[] = [];
     let selectedCategory = 0;
     let enemyPage = 0;
+    let achievementPage = 0;
     let refreshGallery = () => {};
+    let enemyDot: Node | null = null;
+    let achievementDot: Node | null = null;
+    const tabXs = [-225, -75, 75, 225];
     categoryNames.forEach((name, index) => {
         const tab = host.createStyledButton(
             panel,
             `GalleryTab_${index}`,
-            (index - 1) * 200,
+            tabXs[index],
             374,
-            184,
-            68,
+            140,
+            72,
             () => {
                 selectedCategory = index;
                 enemyPage = 0;
+                achievementPage = 0;
                 refreshGallery();
             },
             THEME.BORDER_GOLD,
@@ -66,24 +77,40 @@ export function openGalleryModalView(ctx: GalleryModalContext) {
             ctx.btnSecondarySlateSprite
         );
         tabButtons.push(tab);
-        const label = host.createLabel(tab.node, name, 0, 0, 17, THEME.TEXT_WARM_WHITE);
+        const label = host.createLabel(tab.node, name, 0, 0, 16, THEME.TEXT_WARM_WHITE);
         tabLabels.push(label);
         const border = host.createNode(tab.node, 'SelectedGoldBorder');
-        border.addComponent(UITransform).setContentSize(184, 68);
+        border.addComponent(UITransform).setContentSize(140, 72);
         const borderGraphics = border.addComponent(Graphics);
         borderGraphics.strokeColor = THEME.HIGHLIGHT_GOLD;
         borderGraphics.lineWidth = 3;
-        borderGraphics.roundRect(-91, -33, 182, 66, 10);
+        borderGraphics.roundRect(-69, -35, 138, 70, 10);
         borderGraphics.stroke();
         border.active = false;
         tabBorders.push(border);
+        if (index === 2 || index === 3) {
+            const dot = host.createNode(tab.node, index === 2 ? 'EnemyTabDot' : 'AchievementTabDot', 54, 22);
+            dot.addComponent(UITransform).setContentSize(14, 14);
+            const dg = dot.addComponent(Graphics);
+            dg.fillColor = THEME.ENEMY_RED;
+            dg.circle(0, 0, 7);
+            dg.fill();
+            dg.strokeColor = THEME.HIGHLIGHT_GOLD;
+            dg.lineWidth = 1.5;
+            dg.circle(0, 0, 7);
+            dg.stroke();
+            if (index === 2) enemyDot = dot;
+            else achievementDot = dot;
+        }
     });
 
     const galleryContent = host.createNode(panel, 'GalleryContent');
     const soldierCards = host.createNode(galleryContent, 'SoldierCards');
     const skillCards = host.createNode(galleryContent, 'SkillCards');
     const enemyCards = host.createNode(galleryContent, 'EnemyCards');
+    const achievementCards = host.createNode(galleryContent, 'AchievementCards');
     const enemyPageRoots: Node[] = [];
+    const achievementPageRoots: Node[] = [];
     const galleryCardWidth = 286;
     const galleryCardHeight = 236;
     const cardPosition = (index: number) => ({
@@ -251,34 +278,166 @@ export function openGalleryModalView(ctx: GalleryModalContext) {
 
     const enemyPageSize = 6;
     const enemyPageCount = Math.ceil(ENEMY_TYPES.length / enemyPageSize);
-    for (let page = 0; page < enemyPageCount; page++) {
-        const pageRoot = host.createNode(enemyCards, `EnemyPage_${page + 1}`);
-        enemyPageRoots.push(pageRoot);
-        ENEMY_TYPES.slice(page * enemyPageSize, (page + 1) * enemyPageSize).forEach((type, index) => {
-            const config = ENEMY_CONFIG[type];
-            const unlocked = save.maxCompletedStage + 1 >= config.unlockStage;
-            const detail = unlocked
-                ? ENEMY_GALLERY_HINTS[type]
-                : `推进至第 ${config.unlockStage} 关遭遇后解锁`;
-            createGalleryCard(
-                pageRoot,
-                `GalleryEnemy_${type}`,
-                ENEMY_GALLERY_NAMES[type],
-                detail,
-                unlocked,
-                cardPosition(index),
-                (portrait) => {
-                    const frame = ctx.enemyFrames[type] || ctx.fallbackOrcSprite || ctx.fallbackTrollSprite;
-                    if (!frame) return;
-                    const sprite = portrait.addComponent(Sprite);
-                    sprite.sizeMode = Sprite.SizeMode.CUSTOM;
-                    sprite.spriteFrame = ctx.getCleanUnitFrame(frame);
-                    sprite.color = unlocked ? Color.WHITE : new Color(32, 28, 26, 210);
+    const rebuildEnemyPages = () => {
+        enemyCards.destroyAllChildren();
+        enemyPageRoots.length = 0;
+        for (let page = 0; page < enemyPageCount; page++) {
+            const pageRoot = host.createNode(enemyCards, `EnemyPage_${page + 1}`);
+            enemyPageRoots.push(pageRoot);
+            ENEMY_TYPES.slice(page * enemyPageSize, (page + 1) * enemyPageSize).forEach((type, index) => {
+                const config = ENEMY_CONFIG[type];
+                const unlocked = save.maxCompletedStage + 1 >= config.unlockStage;
+                const kills = save.enemyKills?.[type] ?? 0;
+                const claimedList = save.enemyMilestoneClaimed?.[type] ?? [];
+                const nextMilestone = ENEMY_KILL_MILESTONES.find((m) => !claimedList.includes(m.target));
+                const claimableMilestone = ENEMY_KILL_MILESTONES.find(
+                    (m) => kills >= m.target && !claimedList.includes(m.target)
+                );
+                const bonusPct = ctx.getEnemyBonusPct(type);
+                const milestoneText = nextMilestone
+                    ? `击杀 ${kills}/${nextMilestone.target} · 克制 +${bonusPct}%`
+                    : `击杀 ${kills} · 满级克制 +${bonusPct}%`;
+                const detail = unlocked
+                    ? `${ENEMY_GALLERY_HINTS[type].split('\n')[0]}\n${milestoneText}`
+                    : `推进至第 ${config.unlockStage} 关遭遇后解锁`;
+                const card = createGalleryCard(
+                    pageRoot,
+                    `GalleryEnemy_${type}`,
+                    ENEMY_GALLERY_NAMES[type],
+                    detail,
+                    unlocked,
+                    cardPosition(index),
+                    (portrait) => {
+                        const frame = ctx.enemyFrames[type] || ctx.fallbackOrcSprite || ctx.fallbackTrollSprite;
+                        if (!frame) return;
+                        const sprite = portrait.addComponent(Sprite);
+                        sprite.sizeMode = Sprite.SizeMode.CUSTOM;
+                        sprite.spriteFrame = ctx.getCleanUnitFrame(frame);
+                        sprite.color = unlocked ? Color.WHITE : new Color(32, 28, 26, 210);
+                    }
+                );
+                if (claimableMilestone) {
+                    const claimBtn = host.createStyledButton(
+                        card,
+                        `ClaimEnemyMilestone_${type}`,
+                        86,
+                        56,
+                        96,
+                        36,
+                        () => {
+                            if (ctx.onClaimEnemyMilestone(type)) {
+                                rebuildEnemyPages();
+                                refreshGallery();
+                            }
+                        },
+                        THEME.ALLY_GREEN,
+                        84,
+                        'secondarySlate',
+                        ctx.btnSecondarySlateSprite
+                    );
+                    host.setButtonState(claimBtn, 'available');
+                    host.createLabel(claimBtn.node, `领+${claimableMilestone.rewardGold}金`, 0, 0, 12, THEME.HIGHLIGHT_GOLD);
                 }
-            );
-        });
-        pageRoot.active = page === 0;
-    }
+            });
+            pageRoot.active = page === enemyPage;
+        }
+    };
+    rebuildEnemyPages();
+
+    const achievementPageSize = 5;
+    const achievementPageCount = Math.ceil(ACHIEVEMENTS.length / achievementPageSize);
+    const rebuildAchievementPages = () => {
+        achievementCards.destroyAllChildren();
+        achievementPageRoots.length = 0;
+        for (let page = 0; page < achievementPageCount; page++) {
+            const pageRoot = host.createNode(achievementCards, `AchievementPage_${page + 1}`);
+            achievementPageRoots.push(pageRoot);
+            ACHIEVEMENTS.slice(page * achievementPageSize, (page + 1) * achievementPageSize).forEach((ach, idx) => {
+                const y = 248 - idx * 142;
+                const progress = Math.min(ach.target, ctx.getAchievementProgress(ach.metric));
+                const completed = progress >= ach.target;
+                const claimed = save.achievementClaimed.includes(ach.id);
+                const card = host.createPanel(
+                    pageRoot,
+                    `AchievementCard_${ach.id}`,
+                    0,
+                    y,
+                    580,
+                    128,
+                    false,
+                    completed && !claimed
+                );
+
+                const titleLabel = host.createLabel(
+                    card,
+                    ach.title,
+                    -264,
+                    34,
+                    19,
+                    claimed ? THEME.TEXT_WARM_GRAY : THEME.HIGHLIGHT_GOLD
+                );
+                titleLabel.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+                titleLabel.node.getComponent(UITransform)!.setContentSize(300, 28);
+                titleLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
+
+                const descLabel = host.createLabel(card, ach.desc, -264, 4, 14, THEME.TEXT_WARM_WHITE);
+                descLabel.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+                descLabel.node.getComponent(UITransform)!.setContentSize(360, 24);
+                descLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
+
+                // 进度条
+                const barNode = host.createNode(card, 'AchProgressBar', -124, -30);
+                barNode.addComponent(UITransform).setContentSize(280, 14);
+                const bg = barNode.addComponent(Graphics);
+                bg.fillColor = THEME.OUTLINE_DARK;
+                bg.roundRect(-140, -7, 280, 14, 5);
+                bg.fill();
+                const ratio = Math.max(0, Math.min(1, progress / ach.target));
+                if (ratio > 0) {
+                    bg.fillColor = claimed ? THEME.DISABLED_GRAY : completed ? THEME.ALLY_GREEN : THEME.GOLD_AMBER;
+                    bg.roundRect(-138, -5, 276 * ratio, 10, 4);
+                    bg.fill();
+                }
+                bg.strokeColor = THEME.BORDER_GOLD;
+                bg.lineWidth = 1.2;
+                bg.roundRect(-140, -7, 280, 14, 5);
+                bg.stroke();
+
+                const progLabel = host.createLabel(card, `${progress}/${ach.target}`, 52, -30, 13, THEME.TEXT_WARM_GRAY);
+                progLabel.node.getComponent(UITransform)!.setContentSize(84, 22);
+
+                const claimBtn = host.createStyledButton(
+                    card,
+                    `ClaimAch_${ach.id}`,
+                    206,
+                    0,
+                    136,
+                    84,
+                    () => {
+                        if (ctx.onClaimAchievement(ach.id)) {
+                            rebuildAchievementPages();
+                            refreshGallery();
+                        }
+                    },
+                    claimed ? THEME.DISABLED_GRAY : completed ? THEME.ALLY_GREEN : THEME.BORDER_GOLD,
+                    84,
+                    'secondarySlate',
+                    ctx.btnSecondarySlateSprite
+                );
+                host.setButtonState(claimBtn, claimed ? 'disabled' : completed ? 'available' : 'disabled');
+                host.createLabel(
+                    claimBtn.node,
+                    claimed ? '已领取' : completed ? `领 +${ach.rewardGold}金` : `+${ach.rewardGold}金`,
+                    0,
+                    0,
+                    15,
+                    claimed ? THEME.TEXT_WARM_GRAY : completed ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_WHITE
+                );
+            });
+            pageRoot.active = page === achievementPage;
+        }
+    };
+    rebuildAchievementPages();
 
     const previousPage = host.createStyledButton(
         panel,
@@ -288,7 +447,8 @@ export function openGalleryModalView(ctx: GalleryModalContext) {
         96,
         84,
         () => {
-            enemyPage = Math.max(0, enemyPage - 1);
+            if (selectedCategory === 2) enemyPage = Math.max(0, enemyPage - 1);
+            else if (selectedCategory === 3) achievementPage = Math.max(0, achievementPage - 1);
             refreshGallery();
         },
         THEME.BORDER_GOLD,
@@ -307,7 +467,8 @@ export function openGalleryModalView(ctx: GalleryModalContext) {
         96,
         84,
         () => {
-            enemyPage = Math.min(enemyPageCount - 1, enemyPage + 1);
+            if (selectedCategory === 2) enemyPage = Math.min(enemyPageCount - 1, enemyPage + 1);
+            else if (selectedCategory === 3) achievementPage = Math.min(achievementPageCount - 1, achievementPage + 1);
             refreshGallery();
         },
         THEME.BORDER_GOLD,
@@ -321,22 +482,40 @@ export function openGalleryModalView(ctx: GalleryModalContext) {
         soldierCards.active = selectedCategory === 0;
         skillCards.active = selectedCategory === 1;
         enemyCards.active = selectedCategory === 2;
+        achievementCards.active = selectedCategory === 3;
         tabButtons.forEach((tab, index) => {
             const selected = index === selectedCategory;
             host.setButtonState(tab, selected ? 'selected' : 'normal');
             tabLabels[index].color = selected ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_WHITE;
             tabBorders[index].active = selected;
         });
+        if (enemyDot) {
+            enemyDot.active = ENEMY_TYPES.some((type) => {
+                const kills = save.enemyKills?.[type] ?? 0;
+                const claimedList = save.enemyMilestoneClaimed?.[type] ?? [];
+                return ENEMY_KILL_MILESTONES.some((m) => kills >= m.target && !claimedList.includes(m.target));
+            });
+        }
+        if (achievementDot) {
+            achievementDot.active = ACHIEVEMENTS.some(
+                (ach) => !save.achievementClaimed.includes(ach.id) && ctx.getAchievementProgress(ach.metric) >= ach.target
+            );
+        }
         enemyPageRoots.forEach((pageRoot, index) => {
             pageRoot.active = selectedCategory === 2 && index === enemyPage;
         });
-        const showEnemyPages = selectedCategory === 2;
-        previousPage.node.active = showEnemyPages;
-        nextPage.node.active = showEnemyPages;
-        pageLabel.node.active = showEnemyPages;
-        pageLabel.string = `第 ${enemyPage + 1} / ${enemyPageCount} 页`;
-        host.setButtonState(previousPage, enemyPage > 0 ? 'normal' : 'disabled');
-        host.setButtonState(nextPage, enemyPage < enemyPageCount - 1 ? 'normal' : 'disabled');
+        achievementPageRoots.forEach((pageRoot, index) => {
+            pageRoot.active = selectedCategory === 3 && index === achievementPage;
+        });
+        const showPages = selectedCategory === 2 || selectedCategory === 3;
+        const currentPage = selectedCategory === 3 ? achievementPage : enemyPage;
+        const totalPages = selectedCategory === 3 ? achievementPageCount : enemyPageCount;
+        previousPage.node.active = showPages;
+        nextPage.node.active = showPages;
+        pageLabel.node.active = showPages;
+        pageLabel.string = `第 ${currentPage + 1} / ${totalPages} 页`;
+        host.setButtonState(previousPage, currentPage > 0 ? 'normal' : 'disabled');
+        host.setButtonState(nextPage, currentPage < totalPages - 1 ? 'normal' : 'disabled');
     };
     refreshGallery();
     host.setLayerRecursively(overlay);

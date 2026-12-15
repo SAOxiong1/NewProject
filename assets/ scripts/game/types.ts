@@ -4,9 +4,17 @@ export type WeaponType = 'shotgun' | 'blade';
 export type SkillType = 'shotgunBlast' | 'arrowRain' | 'iceRing' | 'kingHorn' | 'firewave' | 'inferno';
 export type ProjectileVisual = 'default' | 'shotgunBlast' | 'firewave';
 export type SoldierType = 'infantry' | 'archer' | 'spearman' | 'heavy' | 'healer' | 'knight';
+export type SoldierSynergyId = 'shieldSpear' | 'holyCrusade' | 'archerNetwork';
+
+export interface SoldierSynergyConfig {
+    id: SoldierSynergyId;
+    name: string;
+    shortDesc: string;
+    color: Color;
+}
 export type EnemyType = 'club' | 'archer' | 'spear' | 'swordShield' | 'axe' | 'flail' | 'trident' | 'imp' | 'drum';
 export type SkillSlot = 0 | 1;
-export type PermanentUpgrade = 'health' | 'attack' | 'weapon' | 'skill';
+export type PermanentUpgrade = 'health' | 'attack' | 'weapon' | 'skill' | 'legion' | 'fortress';
 
 export type RoguelikeUpgradeType =
     | 'heroPower'
@@ -15,9 +23,56 @@ export type RoguelikeUpgradeType =
     | 'gateFortitude'
     | 'skillMastery'
     | 'archerVolley'
-    | 'infantryThorns';
+    | 'infantryThorns'
+    | 'heroRapidFire'
+    | 'ricochetShot'
+    | 'gateThorns'
+    | 'skillEcho'
+    | 'executeCrit';
+
+export type EndlessAffixType =
+    | 'frenzyEnemies'
+    | 'armoredHorde'
+    | 'silverRush'
+    | 'arcaneSurge'
+    | 'volatileFoes';
+
+export interface EndlessAffixConfig {
+    id: EndlessAffixType;
+    name: string;
+    desc: string;
+    color: Color;
+}
+
+export type AchievementMetric =
+    | 'totalKills'
+    | 'perfectClears'
+    | 'unlockedSoldiers'
+    | 'totalSummons'
+    | 'highestEndlessWave'
+    | 'dailyChallengeClears';
+
+export interface AchievementConfig {
+    id: string;
+    title: string;
+    desc: string;
+    metric: AchievementMetric;
+    target: number;
+    rewardGold: number;
+}
 
 export type ButtonState = 'normal' | 'available' | 'selected' | 'disabled';
+
+export type RoguelikeResonanceId = 'shrapnelBounce' | 'thornsShockwave' | 'arcaneBarrage';
+
+export interface RoguelikeResonanceConfig {
+    id: RoguelikeResonanceId;
+    name: string;
+    requires: [RoguelikeUpgradeType, RoguelikeUpgradeType];
+    requireLabel: string;
+    desc: string;
+    color: Color;
+}
 
 export type ModalType =
     | 'healthNotice'
@@ -30,7 +85,9 @@ export type ModalType =
     | 'stageSelect'
     | 'signIn'
     | 'dailyTasks'
-    | 'roguelikeUpgrade';
+    | 'roguelikeUpgrade'
+    | 'roguelikeOverview'
+    | 'endlessRank';
 
 export type AttackAnimStyle =
     | 'none'
@@ -148,6 +205,11 @@ export interface EnemyData {
     heroKnockbackCooldown: number;
     elite: boolean;
     boss: boolean;
+    bossName?: string;
+    bossHornTriggered?: boolean;
+    bossSmashCd?: number;
+    bossSmashChargeTimer?: number;
+    bossSmashWarningNode?: Node | null;
     slowTimer: number;
     burnTimer: number;
     burnTick: number;
@@ -171,6 +233,7 @@ export interface SoldierData {
     maxHp: number;
     bufferHp: number;
     attackCd: number;
+    crusadeBuffTimer?: number;
     node: Node;
     body: Node;
     bar: Node;
@@ -191,6 +254,9 @@ export interface ProjectileData {
     targetFaction: 'enemy' | 'ally';
     visual?: ProjectileVisual;
     age?: number;
+    ricochetLeft?: number;
+    hitEnemies?: EnemyData[];
+    isShrapnel?: boolean;
     node: Node;
 }
 
@@ -229,7 +295,23 @@ export interface SaveData {
     attackLevel: number;
     weaponLevel: number;
     skillPowerLevel: number;
+    legionLevel?: number;
+    fortressLevel?: number;
     skillLoadout: [SkillType | null, SkillType | null];
+    totalKills: number;
+    totalClears: number;
+    totalSummons: number;
+    perfectClears: number;
+    dailyChallengeDate?: string;
+    dailyChallengeCleared: boolean;
+    dailyChallengeClears: number;
+    achievementClaimed: string[];
+    tutorialDone?: boolean;
+    stageStars?: Record<number, number>;
+    starChestsClaimed?: number[];
+    enemyKills?: Partial<Record<EnemyType, number>>;
+    enemyMilestoneClaimed?: Partial<Record<EnemyType, number[]>>;
+    endlessRankHistory?: { wave: number; date: string; weapon: WeaponType }[];
 }
 
 export interface DouyinRewardedVideoAd {
@@ -250,6 +332,22 @@ export interface DouyinSidebarApi {
         scene: 'sidebar';
         fail?: (error?: { errMsg?: string }) => void;
     }) => void;
+    shareAppMessage?: (options: {
+        title?: string;
+        desc?: string;
+        imageUrl?: string;
+        query?: string;
+        success?: () => void;
+        fail?: (error?: { errMsg?: string }) => void;
+    }) => void;
+    setUserCloudStorage?: (options: {
+        KVDataList: { key: string; value: string }[];
+        success?: () => void;
+        fail?: (error?: { errMsg?: string }) => void;
+    }) => void;
+    getOpenDataContext?: () => {
+        postMessage?: (message: unknown) => void;
+    };
 }
 
 export interface HeroData {
