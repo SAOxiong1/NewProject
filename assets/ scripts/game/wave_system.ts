@@ -94,7 +94,9 @@ export function computeEnemyScaledStats(input: EnemyScaleInput): EnemyScaledStat
 
     const isIntroBoss = input.boss && !input.endlessMode && !input.dailyChallengeMode && input.currentStage === 3;
     const hpAffixMult = input.hasAffix('arcaneSurge') ? 1.25 : 1;
-    const bossHpMult = isIntroBoss ? 2.2 : 3.2;
+    // The stage 3 tutorial boss should be beatable with the starter roster;
+    // later bosses stay durable without turning into a long damage check.
+    const bossHpMult = isIntroBoss ? 2.0 : 2.9;
     const hp = config.hp * stageScale * waveScale * (input.boss ? bossHpMult : input.elite ? 2.8 : 1) * hpAffixMult;
 
     const frenzy = input.hasAffix('frenzyEnemies');
@@ -122,8 +124,8 @@ export function computeEnemyScaledStats(input: EnemyScaleInput): EnemyScaledStat
             ? config.goldReward * 2
             : config.goldReward;
 
-    const bossGateDmgMult = isIntroBoss ? 1.55 : 2.3;
-    const bossAtkDmgMult = isIntroBoss ? 1.45 : 2;
+    const bossGateDmgMult = isIntroBoss ? 1.4 : 1.9;
+    const bossAtkDmgMult = isIntroBoss ? 1.35 : 1.8;
     const gateDamage = Math.ceil(config.gateDamage * (input.boss ? bossGateDmgMult : input.elite ? 1.35 : 1) * difficultyScale);
     const attackDamage = Math.ceil(config.attackDamage * (input.boss ? bossAtkDmgMult : input.elite ? 1.35 : 1) * difficultyScale);
     const attackCooldown = config.attackCooldown

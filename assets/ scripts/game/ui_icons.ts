@@ -55,17 +55,7 @@ export function drawIconStar(g: Graphics, x: number, y: number, radius: number, 
     fillIconPolygon(g, color, points);
 }
 
-export function drawCurrencyGlyph(
-    createNode: CreateNodeFn,
-    parent: Node,
-    x: number,
-    y: number,
-    currency: 'silver' | 'gold',
-    scale = 1
-): Node {
-    const node = createNode(parent, currency === 'silver' ? 'SilverGlyph' : 'GoldGlyph', x, y);
-    node.setScale(scale, scale, 1);
-    const g = node.addComponent(Graphics);
+export function drawCurrencyGlyphOnGraphics(g: Graphics, currency: 'silver' | 'gold') {
     if (currency === 'silver') {
         g.fillColor = new Color(99, 179, 237, 50);
         g.circle(0, 0, 12);
@@ -84,6 +74,20 @@ export function drawCurrencyGlyph(
         g.circle(0, 0, 8);
         g.stroke();
     }
+}
+
+export function drawCurrencyGlyph(
+    createNode: CreateNodeFn,
+    parent: Node,
+    x: number,
+    y: number,
+    currency: 'silver' | 'gold',
+    scale = 1
+): Node {
+    const node = createNode(parent, currency === 'silver' ? 'SilverGlyph' : 'GoldGlyph', x, y);
+    node.setScale(scale, scale, 1);
+    const g = node.addComponent(Graphics);
+    drawCurrencyGlyphOnGraphics(g, currency);
     return node;
 }
 
@@ -324,10 +328,24 @@ export function drawWeaponStateIcon(node: Node, weapon: WeaponType) {
     const cacheKey = `WeaponState:${weapon}`;
     if (node.name === cacheKey) return;
     node.name = cacheKey;
-    const glow = weapon === 'blade' ? new Color(255, 98, 42) : new Color(231, 186, 92);
+    const glow = weapon === 'hammer'
+        ? new Color(102, 214, 255)
+        : weapon === 'blade'
+            ? new Color(255, 98, 42)
+            : new Color(231, 186, 92);
     drawIconFrame(node, glow);
     const g = node.getComponent(Graphics)!;
-    if (weapon === 'blade') {
+    if (weapon === 'hammer') {
+        // 雷霆战锤：长柄 + 重型金属锤头 + 电光弧
+        strokeIconPath(g, new Color(168, 126, 72), 3.2, [[-11, -13], [5, 3]]);
+        fillIconPolygon(g, new Color(138, 168, 198), [[-1, 12], [11, 0], [16, 5], [4, 17]]);
+        fillIconPolygon(g, new Color(218, 238, 255), [[1, 11], [10, 2], [13, 5], [4, 14]]);
+        strokeIconPath(g, new Color(72, 198, 255), 2.1, [[-14, 8], [-7, 13], [-9, 4], [-2, 11]]);
+        strokeIconPath(g, new Color(190, 244, 255), 1.6, [[11, -12], [15, -4], [9, -2], [16, 5]]);
+        g.fillColor = new Color(255, 246, 176);
+        g.circle(7, 8, 2.2);
+        g.fill();
+    } else if (weapon === 'blade') {
         fillIconPolygon(g, new Color(228, 229, 218), [[-5, -16], [1, -17], [11, 9], [8, 14], [4, 10]]);
         strokeIconPath(g, new Color(255, 166, 54), 2.8, [[-8, -8], [9, 4]]);
         fillIconPolygon(g, new Color(170, 55, 39), [[-15, 12], [-8, 6], [-2, 12], [-8, 17]]);
@@ -403,5 +421,75 @@ export function drawBufferedBar(
         maxHp,
         fillColor: fillColor.clone(),
         borderColor: borderColor.clone()
+    });
+}
+
+/**
+ * 纯矢量绘制骨刺攻城车（图鉴与战斗共用，0KB 贴图增量）
+ */
+export function drawSiegeCartVector(node: Node, scale = 1, locked = false) {
+    const g = node.getComponent(Graphics) || node.addComponent(Graphics);
+    g.clear();
+    const s = scale;
+    const wood = locked ? new Color(36, 32, 30, 220) : new Color(96, 62, 40, 255);
+    const iron = locked ? new Color(28, 26, 26, 220) : new Color(72, 78, 92, 255);
+    const bone = locked ? new Color(46, 42, 40, 220) : new Color(232, 222, 198, 255);
+    const accent = locked ? new Color(50, 42, 42, 220) : THEME.ENEMY_RED;
+
+    // 车身主体木箱（朝左冲锋）
+    g.fillColor = wood;
+    g.roundRect(-24 * s, -8 * s, 52 * s, 26 * s, 4 * s);
+    g.fill();
+    g.strokeColor = iron;
+    g.lineWidth = 2.5 * s;
+    g.roundRect(-24 * s, -8 * s, 52 * s, 26 * s, 4 * s);
+    g.stroke();
+
+    // 铁箍加固带
+    g.strokeColor = iron;
+    g.lineWidth = 3 * s;
+    g.moveTo(-6 * s, -8 * s);
+    g.lineTo(-6 * s, 18 * s);
+    g.moveTo(12 * s, -8 * s);
+    g.lineTo(12 * s, 18 * s);
+    g.stroke();
+
+    // 车顶骨刺
+    g.fillColor = bone;
+    [-12, 0, 12, 22].forEach((ox) => {
+        g.moveTo((ox - 4) * s, 18 * s);
+        g.lineTo((ox + 1) * s, 30 * s);
+        g.lineTo((ox + 6) * s, 18 * s);
+        g.close();
+        g.fill();
+    });
+
+    // 前端破城骨角撞锤（朝左）
+    g.fillColor = bone;
+    g.moveTo(-24 * s, -3 * s);
+    g.lineTo(-40 * s, 5 * s);
+    g.lineTo(-24 * s, 13 * s);
+    g.close();
+    g.fill();
+    g.strokeColor = accent;
+    g.lineWidth = 2 * s;
+    g.moveTo(-24 * s, -3 * s);
+    g.lineTo(-40 * s, 5 * s);
+    g.lineTo(-24 * s, 13 * s);
+    g.close();
+    g.stroke();
+
+    // 两个重型铁箍木轮
+    [-12, 16].forEach((wx) => {
+        g.fillColor = new Color(34, 24, 18, 255);
+        g.circle(wx * s, -12 * s, 10 * s);
+        g.fill();
+        g.strokeColor = iron;
+        g.lineWidth = 2.6 * s;
+        g.circle(wx * s, -12 * s, 10 * s);
+        g.stroke();
+        g.fillColor = bone;
+        g.circle(wx * s, -12 * s, 3.2 * s);
+        g.fill();
     });
 }

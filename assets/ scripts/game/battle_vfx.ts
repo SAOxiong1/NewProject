@@ -10,19 +10,39 @@ export interface BattleVfxContext {
     sceneMode: 'menu' | 'battle';
     reduceScreenShakeAndFlash: boolean;
     createNode: (parent: Node, name: string, x?: number, y?: number) => Node;
+    acquirePooledGraphics: (parent: Node, name: string, x: number, y: number) => { node: Node; g: Graphics };
     registerSkillVfxNode: (node: Node) => Node;
     cleanupSkillVfxNode: (node: Node) => void;
     getVfxDuration: (baseSeconds: number) => number;
+}
+
+function acquireSkillVfxGraphics(
+    ctx: BattleVfxContext,
+    parent: Node,
+    name: string,
+    x: number,
+    y: number,
+    initialOpacity = 255
+): { node: Node; g: Graphics; op: UIOpacity } {
+    const { node, g } = ctx.acquirePooledGraphics(parent, name, x, y);
+    ctx.registerSkillVfxNode(node);
+    const op = node.getComponent(UIOpacity) || node.addComponent(UIOpacity);
+    op.opacity = initialOpacity;
+    return { node, g, op };
 }
 
 export function playShotgunBlastVfx(ctx: BattleVfxContext, x: number, y: number, dir: number) {
     if (!ctx.world?.isValid) return;
     const reduced = ctx.reduceScreenShakeAndFlash;
 
-    const flash = ctx.registerSkillVfxNode(ctx.createNode(ctx.world, 'ShotgunBlastFlash', x, y));
-    const flashOp = flash.addComponent(UIOpacity);
-    flashOp.opacity = reduced ? 175 : 245;
-    const fg = flash.addComponent(Graphics);
+    const { node: flash, g: fg, op: flashOp } = acquireSkillVfxGraphics(
+        ctx,
+        ctx.world,
+        'ShotgunBlastFlash',
+        x,
+        y,
+        reduced ? 175 : 245
+    );
     fg.fillColor = new Color(255, 148, 42, 160);
     fg.circle(dir * 6, 0, 20);
     fg.fill();
@@ -53,10 +73,14 @@ export function playShotgunBlastVfx(ctx: BattleVfxContext, x: number, y: number,
         .to(flashDur, { opacity: 0 }, { easing: 'quadIn' })
         .start();
 
-    const wave = ctx.registerSkillVfxNode(ctx.createNode(ctx.world, 'ShotgunBlastWave', x + dir * 8, y));
-    const waveOp = wave.addComponent(UIOpacity);
-    waveOp.opacity = reduced ? 170 : 235;
-    const wg = wave.addComponent(Graphics);
+    const { node: wave, g: wg, op: waveOp } = acquireSkillVfxGraphics(
+        ctx,
+        ctx.world,
+        'ShotgunBlastWave',
+        x + dir * 8,
+        y,
+        reduced ? 170 : 235
+    );
     const startAngle = dir >= 0 ? -0.66 : Math.PI - 0.66;
     const endAngle = dir >= 0 ? 0.66 : Math.PI + 0.66;
     wg.strokeColor = new Color(255, 128, 42, 225);
@@ -87,10 +111,14 @@ export function playShotgunBlastVfx(ctx: BattleVfxContext, x: number, y: number,
 
 function playArrowImpactRing(ctx: BattleVfxContext, x: number, y: number) {
     if (!ctx.world?.isValid) return;
-    const ring = ctx.registerSkillVfxNode(ctx.createNode(ctx.world, 'ArrowRainImpact', x, y));
-    const op = ring.addComponent(UIOpacity);
-    op.opacity = ctx.reduceScreenShakeAndFlash ? 165 : 230;
-    const g = ring.addComponent(Graphics);
+    const { node: ring, g, op } = acquireSkillVfxGraphics(
+        ctx,
+        ctx.world,
+        'ArrowRainImpact',
+        x,
+        y,
+        ctx.reduceScreenShakeAndFlash ? 165 : 230
+    );
     g.strokeColor = new Color(THEME.ALLY_GREEN.r, THEME.ALLY_GREEN.g, THEME.ALLY_GREEN.b, 235);
     g.lineWidth = 3;
     g.ellipse(0, 0, 14, 7);
@@ -132,10 +160,14 @@ export function playArrowRainVfx(ctx: BattleVfxContext, centerX: number, dir: nu
         const landY = ctx.laneY + (Math.random() - 0.5) * 30;
         const startX = landX - dir * (95 + Math.random() * 35);
         const startY = ctx.laneY + 330 + Math.random() * 75;
-        const arrow = ctx.registerSkillVfxNode(ctx.createNode(ctx.world!, 'ArrowRainBolt', startX, startY));
-        const arrowOp = arrow.addComponent(UIOpacity);
-        arrowOp.opacity = 0;
-        const g = arrow.addComponent(Graphics);
+        const { node: arrow, g, op: arrowOp } = acquireSkillVfxGraphics(
+            ctx,
+            ctx.world!,
+            'ArrowRainBolt',
+            startX,
+            startY,
+            0
+        );
         g.strokeColor = new Color(THEME.ALLY_GREEN.r, THEME.ALLY_GREEN.g, THEME.ALLY_GREEN.b, 220);
         g.lineWidth = 4.5;
         g.moveTo(-26, 0);
@@ -175,10 +207,14 @@ export function playArrowRainVfx(ctx: BattleVfxContext, centerX: number, dir: nu
 
 function playEnemyFrostWrapVfx(ctx: BattleVfxContext, enemy: EnemyData) {
     if (!enemy.node?.isValid) return;
-    const wrap = ctx.registerSkillVfxNode(ctx.createNode(enemy.node, 'EnemyFrostWrap', 0, 10));
-    const op = wrap.addComponent(UIOpacity);
-    op.opacity = ctx.reduceScreenShakeAndFlash ? 175 : 235;
-    const g = wrap.addComponent(Graphics);
+    const { node: wrap, g, op } = acquireSkillVfxGraphics(
+        ctx,
+        enemy.node,
+        'EnemyFrostWrap',
+        0,
+        10,
+        ctx.reduceScreenShakeAndFlash ? 175 : 235
+    );
     g.fillColor = new Color(THEME.SILVER_BLUE.r, THEME.SILVER_BLUE.g, THEME.SILVER_BLUE.b, 65);
     g.circle(0, 0, 24);
     g.fill();
@@ -209,10 +245,14 @@ function playEnemyFrostWrapVfx(ctx: BattleVfxContext, enemy: EnemyData) {
 export function playIceRingVfx(ctx: BattleVfxContext, centerX: number, affectedEnemies: EnemyData[]) {
     if (!ctx.world?.isValid) return;
     const reduced = ctx.reduceScreenShakeAndFlash;
-    const outer = ctx.registerSkillVfxNode(ctx.createNode(ctx.world, 'IceRingOuter', centerX, ctx.laneY));
-    const outerOp = outer.addComponent(UIOpacity);
-    outerOp.opacity = reduced ? 175 : 240;
-    const og = outer.addComponent(Graphics);
+    const { node: outer, g: og, op: outerOp } = acquireSkillVfxGraphics(
+        ctx,
+        ctx.world,
+        'IceRingOuter',
+        centerX,
+        ctx.laneY,
+        reduced ? 175 : 240
+    );
     og.fillColor = new Color(THEME.SILVER_BLUE.r, THEME.SILVER_BLUE.g, THEME.SILVER_BLUE.b, 42);
     og.circle(0, 0, 52);
     og.fill();
@@ -252,10 +292,14 @@ export function playIceRingVfx(ctx: BattleVfxContext, centerX: number, affectedE
         .to(outerDur, { opacity: 0 }, { easing: 'quadIn' })
         .start();
 
-    const inner = ctx.registerSkillVfxNode(ctx.createNode(ctx.world, 'IceRingInner', centerX, ctx.laneY));
-    const innerOp = inner.addComponent(UIOpacity);
-    innerOp.opacity = 0;
-    const ig = inner.addComponent(Graphics);
+    const { node: inner, g: ig, op: innerOp } = acquireSkillVfxGraphics(
+        ctx,
+        ctx.world,
+        'IceRingInner',
+        centerX,
+        ctx.laneY,
+        0
+    );
     ig.strokeColor = new Color(230, 248, 255, 230);
     ig.lineWidth = 3;
     ig.circle(0, 0, 46);
@@ -291,10 +335,7 @@ export function playKingHornVfx(ctx: BattleVfxContext, heroX: number) {
         { delay: 0.18, baseRadius: 20, endScale: 4.2, dur: 0.52 }
     ];
     for (const cfg of waveConfigs) {
-        const wave = ctx.registerSkillVfxNode(ctx.createNode(ctx.world, 'KingHornWave', heroX, originY));
-        const op = wave.addComponent(UIOpacity);
-        op.opacity = 0;
-        const g = wave.addComponent(Graphics);
+        const { node: wave, g, op } = acquireSkillVfxGraphics(ctx, ctx.world, 'KingHornWave', heroX, originY, 0);
         g.strokeColor = new Color(THEME.HIGHLIGHT_GOLD.r, THEME.HIGHLIGHT_GOLD.g, THEME.HIGHLIGHT_GOLD.b, 240);
         g.lineWidth = 3.8;
         g.circle(0, 0, cfg.baseRadius);
@@ -410,10 +451,14 @@ export function syncKingHornBuffAuras(
 
 export function playFirewaveCastFlash(ctx: BattleVfxContext, x: number, y: number, dir: number) {
     if (!ctx.world?.isValid) return;
-    const flash = ctx.registerSkillVfxNode(ctx.createNode(ctx.world, 'FirewaveCastFlash', x, y));
-    const op = flash.addComponent(UIOpacity);
-    op.opacity = ctx.reduceScreenShakeAndFlash ? 170 : 235;
-    const g = flash.addComponent(Graphics);
+    const { node: flash, g, op } = acquireSkillVfxGraphics(
+        ctx,
+        ctx.world,
+        'FirewaveCastFlash',
+        x,
+        y,
+        ctx.reduceScreenShakeAndFlash ? 170 : 235
+    );
     const startAngle = dir >= 0 ? -1.05 : Math.PI - 1.05;
     const endAngle = dir >= 0 ? 1.05 : Math.PI + 1.05;
     g.strokeColor = new Color(255, 86, 36, 225);
@@ -438,11 +483,8 @@ export function playFirewaveCastFlash(ctx: BattleVfxContext, x: number, y: numbe
 function playInfernoScreenFlash(ctx: BattleVfxContext) {
     if (!ctx.gameRoot?.isValid || !ctx.world?.isValid) return;
     const reduced = ctx.reduceScreenShakeAndFlash;
-    const flash = ctx.registerSkillVfxNode(ctx.createNode(ctx.gameRoot, 'InfernoScreenFlash', 0, 0));
+    const { node: flash, g, op } = acquireSkillVfxGraphics(ctx, ctx.gameRoot, 'InfernoScreenFlash', 0, 0, 0);
     flash.setSiblingIndex(ctx.world.getSiblingIndex() + 1);
-    const op = flash.addComponent(UIOpacity);
-    op.opacity = 0;
-    const g = flash.addComponent(Graphics);
     g.fillColor = new Color(255, 86, 36, 255);
     g.rect(-360, -640, 720, 1280);
     g.fill();
@@ -459,10 +501,7 @@ function playInfernoScreenFlash(ctx: BattleVfxContext) {
 function playInfernoPillar(ctx: BattleVfxContext, x: number, y: number, baseDelay: number) {
     if (!ctx.world?.isValid) return;
     const reduced = ctx.reduceScreenShakeAndFlash;
-    const pillar = ctx.registerSkillVfxNode(ctx.createNode(ctx.world, 'InfernoPillar', x, y));
-    const op = pillar.addComponent(UIOpacity);
-    op.opacity = 0;
-    const g = pillar.addComponent(Graphics);
+    const { node: pillar, g, op } = acquireSkillVfxGraphics(ctx, ctx.world, 'InfernoPillar', x, y, 0);
     g.fillColor = new Color(235, 62, 26, 145);
     g.ellipse(0, 0, 36, 13);
     g.fill();
@@ -512,10 +551,7 @@ function playInfernoPillar(ctx: BattleVfxContext, x: number, y: number, baseDela
 function playInfernoGroundEmber(ctx: BattleVfxContext, x: number, y: number, baseDelay: number) {
     if (!ctx.world?.isValid) return;
     const reduced = ctx.reduceScreenShakeAndFlash;
-    const ember = ctx.registerSkillVfxNode(ctx.createNode(ctx.world, 'InfernoGroundEmber', x, y));
-    const op = ember.addComponent(UIOpacity);
-    op.opacity = 0;
-    const g = ember.addComponent(Graphics);
+    const { node: ember, g, op } = acquireSkillVfxGraphics(ctx, ctx.world, 'InfernoGroundEmber', x, y, 0);
     g.fillColor = new Color(210, 52, 22, 70);
     g.ellipse(0, 0, 42, 14);
     g.fill();
@@ -583,5 +619,121 @@ export function playInfernoVfx(ctx: BattleVfxContext, enemies: EnemyData[]) {
         const t = (i + 0.5) / emberCount;
         const ex = minX + (maxX - minX) * t + (Math.random() - 0.5) * 35;
         playInfernoGroundEmber(ctx, ex, ctx.laneY - 18, i * 0.055);
+    }
+}
+
+/** 暴击命中时的金色十字星芒火花（复用 skillVfxPool） */
+export function playCritSparkVfx(ctx: BattleVfxContext, x: number, y: number) {
+    if (!ctx.world?.isValid) return;
+    const reduced = ctx.reduceScreenShakeAndFlash;
+    const { node: spark, g, op } = acquireSkillVfxGraphics(
+        ctx,
+        ctx.world,
+        'CritSpark',
+        x,
+        y,
+        reduced ? 155 : 235
+    );
+    g.strokeColor = THEME.GOLD_AMBER;
+    g.lineWidth = 3;
+    g.moveTo(-18, 0);
+    g.lineTo(18, 0);
+    g.moveTo(0, -18);
+    g.lineTo(0, 18);
+    g.stroke();
+    g.strokeColor = THEME.TEXT_WARM_WHITE;
+    g.lineWidth = 2;
+    g.moveTo(-11, -11);
+    g.lineTo(11, 11);
+    g.moveTo(-11, 11);
+    g.lineTo(11, -11);
+    g.stroke();
+    g.fillColor = THEME.TEXT_WARM_WHITE;
+    g.circle(0, 0, 5);
+    g.fill();
+
+    spark.setScale(0.55, 0.55, 1);
+    const dur = ctx.getVfxDuration(0.16);
+    tween(spark)
+        .to(dur, { scale: new Vec3(1.45, 1.45, 1) }, { easing: 'quadOut' })
+        .call(() => ctx.cleanupSkillVfxNode(spark))
+        .start();
+    tween(op)
+        .to(dur, { opacity: 0 }, { easing: 'quadIn' })
+        .start();
+}
+
+/** 敌军击杀时的碎骨烟尘消散特效（精英/Boss 额外附带冲击波环） */
+export function playEnemyDeathVfx(
+    ctx: BattleVfxContext,
+    x: number,
+    y: number,
+    isBoss: boolean,
+    isElite: boolean
+) {
+    if (!ctx.world?.isValid) return;
+    const reduced = ctx.reduceScreenShakeAndFlash;
+    const { node: puff, g, op } = acquireSkillVfxGraphics(
+        ctx,
+        ctx.world,
+        'EnemyDeathPuff',
+        x,
+        y + 18,
+        reduced ? 160 : 225
+    );
+    const baseRadius = isBoss ? 34 : isElite ? 24 : 18;
+    g.fillColor = new Color(78, 72, 68, 120);
+    g.circle(0, 0, baseRadius);
+    g.fill();
+    g.strokeColor = new Color(235, 224, 202, 220);
+    g.lineWidth = isBoss ? 3 : 2;
+    g.circle(0, 0, baseRadius * 0.78);
+    g.stroke();
+    // 飞散骨片
+    g.fillColor = new Color(242, 232, 212, 235);
+    const shards = [
+        [-14, 12, 3.2],
+        [15, 10, 3.0],
+        [-10, -11, 2.6],
+        [12, -9, 2.8]
+    ];
+    const shardScale = isBoss ? 1.55 : isElite ? 1.25 : 1.0;
+    for (const [sx, sy, sr] of shards) {
+        g.circle(sx * shardScale, sy * shardScale, sr);
+    }
+    g.fill();
+
+    puff.setScale(0.6, 0.6, 1);
+    const dur = ctx.getVfxDuration(isBoss ? 0.36 : 0.26);
+    tween(puff)
+        .to(dur, { scale: new Vec3(isBoss ? 1.9 : 1.55, isBoss ? 1.9 : 1.55, 1) }, { easing: 'quadOut' })
+        .call(() => ctx.cleanupSkillVfxNode(puff))
+        .start();
+    tween(op)
+        .to(dur, { opacity: 0 }, { easing: 'quadIn' })
+        .start();
+
+    if (isBoss || isElite) {
+        const { node: ring, g: rg, op: rop } = acquireSkillVfxGraphics(
+            ctx,
+            ctx.world,
+            'EliteDeathRing',
+            x,
+            y + 18,
+            reduced ? 150 : 220
+        );
+        rg.strokeColor = isBoss ? THEME.GOLD_AMBER : THEME.ENEMY_RED;
+        rg.lineWidth = isBoss ? 4.5 : 3;
+        rg.circle(0, 0, isBoss ? 36 : 24);
+        rg.stroke();
+        ring.setScale(0.65, 0.65, 1);
+        const ringDur = ctx.getVfxDuration(isBoss ? 0.38 : 0.28);
+        tween(ring)
+            .to(ringDur, { scale: new Vec3(isBoss ? 2.4 : 1.85, isBoss ? 2.4 : 1.85, 1) }, { easing: 'quadOut' })
+            .call(() => ctx.cleanupSkillVfxNode(ring))
+            .start();
+        tween(rop)
+            .to(ringDur, { opacity: 0 }, { easing: 'quadIn' })
+            .start();
     }
 }

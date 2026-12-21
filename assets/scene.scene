@@ -354,354 +354,48 @@
       "__uuid__": "19b2499d-0498-4329-9a85-87c80ff32301@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
-    "heroWalkFrames": [
-      {
-        "__uuid__": "bc3583ea-7da6-4999-b44d-f0eb430f481f@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "4fe53072-843f-4ef6-8eb6-d53eea6ac2c7@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "f1a29985-fdaa-4fd0-b47d-d43442f2c8a1@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "25e0ea36-d813-49a7-8a53-b7af2adf920c@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
-    "heroPunchFrames": [
-      {
-        "__uuid__": "38f2553a-cfa7-4d0c-9167-53fc1d39b436@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "fee59c49-ede0-4f61-bd68-d71c6abef344@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "1e866b4f-f6d5-41e8-bc2a-67d16d75abc8@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "702f2762-a7ee-44b1-9029-28972497b4c4@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
-    "heroShootFrames": [
-      {
-        "__uuid__": "185bfd15-dc15-4519-9e15-0a7a05c5081d@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "42633c37-32d0-4e9c-bd63-d74a14f706ac@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "956ff102-de36-4c8c-bdba-5d4014847bbe@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "5b8e0249-c5c0-4322-8cf7-66d6aea1ca79@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
+    "heroWalkFrames": [],
+    "heroPunchFrames": [],
+    "heroShootFrames": [],
     "heroFlameSwordSprite": {
       "__uuid__": "4069d942-15a8-4ae6-9bee-73ff55317993@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
-    "heroBladeWalkFrames": [
-      {
-        "__uuid__": "14d01deb-253c-45eb-b6f6-80c33f5afd36@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "34e06d74-3044-4890-a3f3-5d6ccbdd5b47@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "949742a1-8e43-4c02-905f-e8fa21ae7185@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "bce84609-c8e4-48ff-869c-123e5baef7b9@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
-    "heroBladeSlashVFrames": [
-      {
-        "__uuid__": "296eb9b0-c76f-4a38-b626-ed1a44835d0d@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "1e90abeb-8f6c-4c60-b3e0-306e21a799c1@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "87b91642-1b2f-40b0-b74b-693ae1acfa4f@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "e65a543f-b9b6-4a43-829e-0f2f12af8dd9@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
-    "heroBladeSlashHFrames": [
-      {
-        "__uuid__": "91036006-b2dc-4470-826c-0034ff2f326f@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "03179e08-0f80-45f0-911a-791a202c5454@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "feaddbee-0a53-44b5-9056-faa02e56ca4e@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "168767ac-c7d0-473c-b8e2-61ce5d1ab853@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
+    "heroBladeWalkFrames": [],
+    "heroBladeSlashVFrames": [],
+    "heroBladeSlashHFrames": [],
     "infantrySprite": {
       "__uuid__": "ec3956d4-8700-4019-acc6-3d4a696a249b@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
-    "infantryWalkFrames": [
-      {
-        "__uuid__": "bcfefb67-7865-4ce3-aff6-e34fa1eebb7e@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "5809c412-c8dc-4403-97ff-d050f9a2e305@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "b7c8588e-71df-41df-a5dc-5942022f8013@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "df376f0b-1ae5-436f-b337-33d7020191cb@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
-    "infantryAttackFrames": [
-      {
-        "__uuid__": "fbeb4f6f-771f-4d84-a0c0-633fb7e91da7@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "8fb301a1-338a-4daf-8c12-6b4039d20257@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "33c74f27-cf21-4f71-85d1-85598ba539c3@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "652f7c85-c1a0-4457-849d-454cf4ac762e@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
-    "archerWalkFrames": [
-      {
-        "__uuid__": "4cd97cd9-ee36-4295-8465-80cc9be240d7@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "9edc5776-1bfa-4c6c-9a1a-8af61042b165@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "b786501d-dd34-4d12-8448-5dd9e8247f6e@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "ab1774b6-5f3d-4f5d-9d7e-21cb6d46b698@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
-    "archerShootFrames": [
-      {
-        "__uuid__": "71e44e43-b9a9-4b93-9c97-90977f90ad95@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "f9d3a62f-0c5e-49d9-a1d7-98ea48d9d6e1@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "e47fe966-de0a-4471-80ba-bfaea28c49c8@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "0bf9d6ba-5d64-4aa8-9819-6b070323c592@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
+    "infantryWalkFrames": [],
+    "infantryAttackFrames": [],
+    "archerWalkFrames": [],
+    "archerShootFrames": [],
     "pikemanSprite": {
       "__uuid__": "57dcc382-0dd9-4dba-9110-a4f4408336bc@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
-    "pikemanWalkFrames": [
-      {
-        "__uuid__": "074be6de-2c6a-4b18-a4b5-498bae970276@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "4c152320-ae01-4d6a-bce5-51f19080944e@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "03efc5ae-252f-48fa-a3cf-d57e8385c28b@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "0878b82a-1fb5-4324-8c2e-edde25266b94@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
-    "pikemanThrustFrames": [
-      {
-        "__uuid__": "915bf9ae-0fe0-4de1-a9fa-3dd9d410e979@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "038cf93b-d37f-4101-a8de-ccde834959e8@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "b9a211ee-c42d-4397-99c8-ffb756a1cddf@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "bd11386e-0813-4b06-8068-a0d9f3773e06@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
+    "pikemanWalkFrames": [],
+    "pikemanThrustFrames": [],
     "heavyInfantrySprite": {
       "__uuid__": "73a3d0b8-492c-412c-adea-8d8773b3d193@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
-    "heavyInfantryWalkFrames": [
-      {
-        "__uuid__": "6fb11139-2231-486d-b158-4b901600d30d@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "e8ec1801-777c-41f4-9a4e-27b1d6df5c64@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "313e73c4-382a-4b2f-82e9-0ad9ad1ea470@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "f4593574-0ec7-48a8-a583-0995cf1471a9@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
-    "heavyInfantryAttackFrames": [
-      {
-        "__uuid__": "c080df5f-75bd-42c6-a613-418bd161e7d6@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "974a1a97-3185-4e23-9a41-cd86d751cb7e@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "54941c57-0ef2-46cf-b593-59b2d85268e0@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "ee236951-f085-40ca-9917-6b402c7606b9@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
+    "heavyInfantryWalkFrames": [],
+    "heavyInfantryAttackFrames": [],
     "healingMageSprite": {
       "__uuid__": "f52debaf-643e-4c75-893f-f95f7ef6c158@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
-    "healingMageWalkFrames": [
-      {
-        "__uuid__": "d44c509a-0336-416d-9053-ec5b18145d8d@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "95aa452e-62a8-4144-9f3a-daff2a0b4f49@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "97e4a496-110b-4466-a1c2-8fc7aeb41cca@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "1c9b20ba-6e9d-4169-ab1b-35adbc7436db@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
-    "healingMageCastFrames": [
-      {
-        "__uuid__": "0ed535ac-e556-4510-9169-20a8bcd84e4e@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "86b570c0-41db-4ef4-b6e7-6703d740057e@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "ad7b5de3-3ac2-4fc6-8bf7-34dd4501c51b@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "b31511eb-294c-48f1-a8e4-b0ebc43b430e@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
+    "healingMageWalkFrames": [],
+    "healingMageCastFrames": [],
     "roundTableKnightSprite": {
       "__uuid__": "77096784-929d-45b8-a0c7-5632802ac06f@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
-    "roundTableKnightWalkFrames": [
-      {
-        "__uuid__": "028131e0-3a03-4663-aefe-ac8bbd48f6e7@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "2b45c68e-92c9-4235-8832-031214b51cf7@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "ce1bd8f4-9879-4fb9-8407-a858169f423c@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "36d1aa38-530c-4bf7-accb-e7c0cee4ffe8@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
-    "roundTableKnightAttackFrames": [
-      {
-        "__uuid__": "e3d82fbc-9395-48b9-bd9f-2c6c0c510b73@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "e4eda5d4-a4c3-410f-a744-cfb8465a776a@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "d9b6dcca-76fe-4553-b431-4294339f06bb@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      },
-      {
-        "__uuid__": "12202af7-41f5-4587-a6e4-f69e5a5ffbcf@f9941",
-        "__expectedType__": "cc.SpriteFrame"
-      }
-    ],
+    "roundTableKnightWalkFrames": [],
+    "roundTableKnightAttackFrames": [],
     "skillShotgunBlastSprite": {
       "__uuid__": "15b3ed1d-366d-4647-8d0a-92a871f825cf@f9941",
       "__expectedType__": "cc.SpriteFrame"
@@ -742,28 +436,19 @@
       "__uuid__": "75528fe8-223a-4571-90c2-618df85b8091@f9941",
       "__expectedType__": "cc.SpriteFrame"
     },
-    "btnBattleCardSprite": null,
-    "btnSquareIconSprite": null,
-    "menuBgmClip": {
-      "__uuid__": "01287d78-5746-4e03-8823-e16393109e49",
-      "__expectedType__": "cc.AudioClip"
+    "btnBattleCardSprite": {
+      "__uuid__": "c3318fa2-6691-46b6-8159-676641dca5ff@f9941",
+      "__expectedType__": "cc.SpriteFrame"
     },
-    "battleBgmClip": {
-      "__uuid__": "3960ecc0-82cd-44c6-ba21-d0f5ac86b2ac",
-      "__expectedType__": "cc.AudioClip"
+    "btnSquareIconSprite": {
+      "__uuid__": "c04af9c4-89ee-4d5d-9bf5-548b47665a42@f9941",
+      "__expectedType__": "cc.SpriteFrame"
     },
-    "battleStartClip": {
-      "__uuid__": "ace4fa72-7683-4074-b79e-c35fdf15e8ea",
-      "__expectedType__": "cc.AudioClip"
-    },
-    "victoryClip": {
-      "__uuid__": "e362d07b-6e9c-46d6-b56a-a3757aeb85a1",
-      "__expectedType__": "cc.AudioClip"
-    },
-    "defeatClip": {
-      "__uuid__": "4b296766-59c5-49b8-bdf6-2d0bf1a9c3d7",
-      "__expectedType__": "cc.AudioClip"
-    },
+    "menuBgmClip": null,
+    "battleBgmClip": null,
+    "battleStartClip": null,
+    "victoryClip": null,
+    "defeatClip": null,
     "_id": "a9AVon1AhLKLP/qzdNHQ1Z"
   },
   {

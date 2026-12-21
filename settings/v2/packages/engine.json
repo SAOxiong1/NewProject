@@ -12,13 +12,13 @@
             "_value": true
           },
           "gfx-webgl2": {
-            "_value": true
+            "_value": false
           },
           "gfx-webgpu": {
             "_value": false
           },
           "animation": {
-            "_value": true
+            "_value": false
           },
           "skeletal-animation": {
             "_value": false
@@ -36,7 +36,7 @@
             "_value": false
           },
           "rich-text": {
-            "_value": true
+            "_value": false
           },
           "mask": {
             "_value": true
@@ -98,13 +98,13 @@
             "_value": false
           },
           "intersection-2d": {
-            "_value": true
+            "_value": false
           },
           "primitive": {
             "_value": false
           },
           "profiler": {
-            "_value": true
+            "_value": false
           },
           "occlusion-query": {
             "_value": false
@@ -193,17 +193,12 @@
         "includeModules": [
           "2d",
           "affine-transform",
-          "animation",
           "audio",
           "base",
           "gfx-webgl",
-          "gfx-webgl2",
           "graphics",
-          "intersection-2d",
           "legacy-pipeline",
           "mask",
-          "profiler",
-          "rich-text",
           "tween",
           "ui"
         ],

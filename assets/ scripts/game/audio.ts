@@ -18,6 +18,28 @@ export class RetroSound {
         }
     }
 
+    /** 切到后台时挂起合成音频上下文，避免后台持续占用音频通道 */
+    public suspend() {
+        try {
+            if (this.ctx && this.ctx.state === 'running') {
+                this.ctx.suspend().catch(() => {});
+            }
+        } catch {
+            // 安全忽略
+        }
+    }
+
+    /** 回到前台时恢复合成音频上下文（仅当之前已解锁创建过） */
+    public resume() {
+        try {
+            if (this.ctx && this.ctx.state === 'suspended') {
+                this.ctx.resume().catch(() => {});
+            }
+        } catch {
+            // 安全忽略
+        }
+    }
+
     private getRunningCtx(): AudioContext | null {
         try {
             if (!this.ctx || this.ctx.state !== 'running') return null;

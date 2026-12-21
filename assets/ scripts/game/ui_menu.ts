@@ -4,6 +4,8 @@ import {
     DAILY_CHALLENGE_REWARD_GOLD,
     DAILY_CHALLENGE_UNLOCK_STAGE,
     ENDLESS_UNLOCK_STAGE,
+    getHeroSkinConfig,
+    getHonorRank,
     SIGN_IN_REWARDS,
     THEME
 } from './config';
@@ -23,12 +25,14 @@ export interface MainMenuUIHandles {
     stageHintLabel: Label | null;
     nextUnlockLabel: Label | null;
     heroSprite: Sprite | null;
+    heroAuraNode: Node | null;
     weaponLabel: Label | null;
     campRedDot: Node | null;
     signInRedDot: Node | null;
     dailyTaskRedDot: Node | null;
     galleryRedDot: Node | null;
     dailyChallengeRedDot: Node | null;
+    stageSelectRedDot: Node | null;
     sidebarButton: UIButtonHandle | null;
     startButton: UIButtonHandle | null;
     endlessButton: UIButtonHandle | null;
@@ -64,6 +68,7 @@ export interface MainMenuContext {
     getLocalDateString: () => string;
     hasClaimableDailyTaskReward: () => boolean;
     hasClaimableAchievement: () => boolean;
+    hasClaimableStarChest: () => boolean;
     isDailyChallengeClearedToday: () => boolean;
     resetDailyTasksIfNeeded: () => boolean;
     resetDailyAdGoldIfNeeded: () => boolean;
@@ -81,6 +86,7 @@ export interface MainMenuContext {
     onOpenCamp: () => void;
     onOpenDailyTasks: () => void;
     onOpenEndlessRank: () => void;
+    onOpenHeroSkins: () => void;
 }
 
 export function createEmptyMainMenuUIHandles(): MainMenuUIHandles {
@@ -97,12 +103,14 @@ export function createEmptyMainMenuUIHandles(): MainMenuUIHandles {
         stageHintLabel: null,
         nextUnlockLabel: null,
         heroSprite: null,
+        heroAuraNode: null,
         weaponLabel: null,
         campRedDot: null,
         signInRedDot: null,
         dailyTaskRedDot: null,
         galleryRedDot: null,
         dailyChallengeRedDot: null,
+        stageSelectRedDot: null,
         sidebarButton: null,
         startButton: null,
         endlessButton: null,
@@ -278,6 +286,11 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
     subtitle.node.getComponent(UITransform)!.setContentSize(560, 30);
 
     // 4. 中央英雄立绘 + 两侧辅助入口 + 脚下武器徽章
+    const heroAura = host.createNode(gameRoot, 'MenuHeroAura', 0, 128);
+    heroAura.addComponent(UITransform).setContentSize(300, 300);
+    heroAura.addComponent(Graphics);
+    handles.heroAuraNode = heroAura;
+
     const heroNode = host.createNode(gameRoot, 'MenuHero', 0, 132);
     heroNode.addComponent(UITransform).setContentSize(270, 310);
     const heroFrame = ctx.getHeroFrame();
@@ -343,7 +356,7 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
     );
     host.createLabel(endlessRank.node, '无尽排行', 0, 0, 15, THEME.TEXT_WARM_WHITE);
 
-    const weaponBadge = host.createNode(gameRoot, 'MenuWeaponBadge', 0, -52);
+    const weaponBadge = host.createNode(gameRoot, 'MenuWeaponBadge', 0, -42);
     weaponBadge.addComponent(UITransform).setContentSize(252, 42);
     const wbg = weaponBadge.addComponent(Graphics);
     wbg.fillColor = new Color(20, 16, 14, 228);
@@ -355,7 +368,11 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
     wbg.stroke();
     handles.weaponLabel = host.createLabel(
         weaponBadge,
-        ctx.currentWeapon === 'blade' ? '烈焰大刀 · 已装备' : '散弹枪 · 已装备',
+        ctx.currentWeapon === 'hammer'
+            ? '雷霆战锤 · 已装备'
+            : ctx.currentWeapon === 'blade'
+                ? '烈焰大刀 · 已装备'
+                : '散弹枪 · 已装备',
         0,
         0,
         16,
@@ -363,6 +380,21 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
         2
     );
     handles.weaponLabel.node.getComponent(UITransform)!.setContentSize(230, 32);
+
+    const skinBtn = host.createStyledButton(
+        gameRoot,
+        'MenuHeroSkinButton',
+        204,
+        -42,
+        118,
+        42,
+        () => ctx.onOpenHeroSkins(),
+        THEME.GOLD_AMBER,
+        84,
+        'default',
+        null
+    );
+    host.createLabel(skinBtn.node, '外观皮肤', 0, 0, 15, THEME.HIGHLIGHT_GOLD, 1);
 
     // 5. 关卡选择区
     const stageCard = host.createStyledButton(
@@ -379,6 +411,7 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
     handles.stageHintLabel.node.getComponent(UITransform)!.setContentSize(390, 24);
     handles.nextUnlockLabel = host.createLabel(stageCard.node, '', 0, -30, 14, THEME.GOLD_AMBER, 2);
     handles.nextUnlockLabel.node.getComponent(UITransform)!.setContentSize(390, 24);
+    handles.stageSelectRedDot = ctx.createRedDot(stageCard.node, 'StageSelectRedDot', 214, 68);
 
     const previousStage = host.createStyledButton(
         gameRoot, 'MenuPreviousStage', -292, -166, 84, 84,
@@ -544,7 +577,8 @@ export function refreshMainMenuUIView(ctx: MainMenuContext) {
             (save.legionLevel ?? 0) * 20 +
             (save.fortressLevel ?? 0) * 15 +
             (save.bladeUnlocked ? 50 : 0);
-        handles.powerLabel.string = `军团战力估值  ${power}`;
+        const rank = getHonorRank(save.honorPoints);
+        handles.powerLabel.string = `${rank.title} · 战力 ${power}`;
     }
     if (handles.goldLabel) handles.goldLabel.string = `局外金币  ${save.gold}`;
     if (handles.adGoldRemainingLabel) {
@@ -579,16 +613,39 @@ export function refreshMainMenuUIView(ctx: MainMenuContext) {
     if (handles.heroSprite) {
         const frame = ctx.getHeroFrame();
         handles.heroSprite.spriteFrame = frame ? ctx.getCleanUnitFrame(frame) : null;
+        const skin = getHeroSkinConfig(save.equippedHeroSkin);
+        handles.heroSprite.color = skin.tint;
+        if (handles.heroAuraNode?.isValid) {
+            handles.heroAuraNode.active = skin.hasAura;
+            const ag = handles.heroAuraNode.getComponent(Graphics);
+            if (ag) {
+                ag.clear();
+                if (skin.hasAura) {
+                    ag.fillColor = new Color(skin.auraColor.r, skin.auraColor.g, skin.auraColor.b, 38);
+                    ag.circle(0, 0, 132);
+                    ag.fill();
+                    ag.strokeColor = new Color(skin.auraColor.r, skin.auraColor.g, skin.auraColor.b, 155);
+                    ag.lineWidth = 4;
+                    ag.circle(0, 0, 128);
+                    ag.stroke();
+                }
+            }
+        }
     }
     if (handles.weaponLabel) {
-        handles.weaponLabel.string = ctx.currentWeapon === 'blade' ? '烈焰大刀 · 已装备' : '散弹枪 · 已装备';
+        handles.weaponLabel.string = ctx.currentWeapon === 'hammer'
+            ? '雷霆战锤 · 已装备'
+            : ctx.currentWeapon === 'blade'
+                ? '烈焰大刀 · 已装备'
+                : '散弹枪 · 已装备';
     }
     if (handles.campRedDot) {
         const bladeAffordable = !save.bladeUnlocked && save.gold >= 500;
+        const hammerAffordable = !save.hammerUnlocked && save.gold >= 800;
         const upgradeAffordable = (['health', 'attack', 'weapon', 'skill', 'legion', 'fortress'] as PermanentUpgrade[]).some(
             (type) => ctx.getUpgradeLevel(type) < ctx.getUpgradeMaxLevel(type) && save.gold >= ctx.getUpgradeCost(type)
         );
-        handles.campRedDot.active = bladeAffordable || upgradeAffordable;
+        handles.campRedDot.active = bladeAffordable || hammerAffordable || upgradeAffordable;
     }
     if (handles.signInRedDot) {
         handles.signInRedDot.active = save.signInDays < SIGN_IN_REWARDS.length &&
@@ -597,4 +654,5 @@ export function refreshMainMenuUIView(ctx: MainMenuContext) {
     if (handles.dailyTaskRedDot) handles.dailyTaskRedDot.active = ctx.hasClaimableDailyTaskReward();
     if (handles.galleryRedDot) handles.galleryRedDot.active = ctx.hasClaimableAchievement();
     if (handles.dailyChallengeRedDot) handles.dailyChallengeRedDot.active = !ctx.isDailyChallengeClearedToday();
+    if (handles.stageSelectRedDot) handles.stageSelectRedDot.active = ctx.hasClaimableStarChest();
 }

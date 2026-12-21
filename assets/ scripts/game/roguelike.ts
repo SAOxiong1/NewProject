@@ -42,7 +42,11 @@ export interface RoguelikeOverviewModalContext {
 }
 
 export function getRoguelikeUpgradeTitle(upgrade: RoguelikeUpgradeType, weapon: WeaponType): string {
-    if (upgrade === 'heroPower') return weapon === 'shotgun' ? '散弹扩充' : '刀波增幅';
+    if (upgrade === 'heroPower') {
+        if (weapon === 'shotgun') return '散弹扩充';
+        if (weapon === 'hammer') return '雷霆增幅';
+        return '刀波增幅';
+    }
     if (upgrade === 'barracksDiscount') return '兵营减费';
     if (upgrade === 'soldierFrenzy') return '全军狂热';
     if (upgrade === 'gateFortitude') return '坚固城门';
@@ -58,9 +62,13 @@ export function getRoguelikeUpgradeTitle(upgrade: RoguelikeUpgradeType, weapon: 
 
 export function getRoguelikeUpgradeDescription(upgrade: RoguelikeUpgradeType, weapon: WeaponType): string {
     if (upgrade === 'heroPower') {
-        return weapon === 'shotgun'
-            ? '英雄普攻伤害 +20%；散弹额外发射 2 颗弹片。'
-            : '英雄普攻伤害 +20%；大刀攻击范围 +20%。';
+        if (weapon === 'shotgun') {
+            return '英雄普攻伤害 +20%；散弹额外发射 2 颗弹片。';
+        }
+        if (weapon === 'hammer') {
+            return '英雄普攻伤害 +20%；战锤震荡与落雷范围 +20%。';
+        }
+        return '英雄普攻伤害 +20%；大刀攻击范围 +20%。';
     }
     if (upgrade === 'barracksDiscount') return '所有士兵召唤消耗 -2 银，最低不低于 5 银。';
     if (upgrade === 'soldierFrenzy') return '我方所有士兵攻击冷却缩短 18%。';
@@ -109,7 +117,8 @@ export function rollRoguelikeChoices(
     currentStage: number,
     endlessMode: boolean,
     dailyChallengeMode: boolean,
-    archerUnlocked: boolean
+    archerUnlocked: boolean,
+    stacks?: Record<RoguelikeUpgradeType, number>
 ): RoguelikeUpgradeType[] {
     const available = ROGUELIKE_UPGRADE_POOL.filter(
         (item) => item !== 'archerVolley' || archerUnlocked
@@ -126,6 +135,23 @@ export function rollRoguelikeChoices(
             choices[0] = transformativePool[Math.floor(Math.random() * transformativePool.length)];
         } else {
             choices[0] = archerUnlocked ? 'archerVolley' : 'heroRapidFire';
+        }
+    }
+
+    // 已持有共鸣的一半时，保证三选一中出现另一半，避免构筑被纯随机长期卡住。
+    if (stacks) {
+        const incomplete = ROGUELIKE_RESONANCES.find((res) => {
+            const [a, b] = res.requires;
+            return Boolean(stacks[a]) !== Boolean(stacks[b]);
+        });
+        if (incomplete) {
+            const [a, b] = incomplete.requires;
+            const missing = stacks[a] ? b : a;
+            if (!choices.includes(missing)) {
+                const replaceIndex = choices.findIndex((item) => !TRANSFORMATIVE_ROGUELIKE_UPGRADES.has(item));
+                if (replaceIndex >= 0) choices[replaceIndex] = missing;
+                else if (choices.length > 0) choices[choices.length - 1] = missing;
+            }
         }
     }
     return choices;
@@ -156,7 +182,8 @@ export function openRoguelikeUpgradeModalView(ctx: RoguelikeUpgradeModalContext,
         ctx.currentStage,
         ctx.endlessMode,
         ctx.dailyChallengeMode,
-        ctx.isArcherUnlocked()
+        ctx.isArcherUnlocked(),
+        stacks
     );
 
     const cardYs = [242, 48, -146];
@@ -300,6 +327,7 @@ export function openRoguelikeOverviewModalView(ctx: RoguelikeOverviewModalContex
         );
         title.node.getComponent(UITransform)!.setContentSize(560, 26);
         title.enableWrapText = false;
+        title.overflow = Label.Overflow.SHRINK;
         const desc = host.createLabel(
             card,
             res.desc,
@@ -310,6 +338,7 @@ export function openRoguelikeOverviewModalView(ctx: RoguelikeOverviewModalContex
         );
         desc.node.getComponent(UITransform)!.setContentSize(560, 24);
         desc.enableWrapText = false;
+        desc.overflow = Label.Overflow.SHRINK;
     });
 
     const stackHeader = host.createLabel(panel, '── 已选强化词条 ──', 0, 34, 18, THEME.GOLD_AMBER);
@@ -319,7 +348,7 @@ export function openRoguelikeOverviewModalView(ctx: RoguelikeOverviewModalContex
     if (picked.length === 0) {
         const empty = host.createLabel(
             panel,
-            '本局暂未选择任何词条\n每通过 1 波将触发 3 选 1 强化',
+            '本局暂未选择任何词条\n局内升级英雄时将触发 3 选 1 强化',
             0,
             -120,
             18,

@@ -1,10 +1,16 @@
 import { Color } from 'cc';
 import type {
     AchievementConfig,
+    DailyBonusAffixConfig,
+    DailyBonusAffixType,
+    DailyWeekChestConfig,
     EndlessAffixConfig,
     EndlessAffixType,
     EnemyConfig,
     EnemyType,
+    HeroSkinConfig,
+    HeroSkinId,
+    HonorRankConfig,
     RoguelikeUpgradeType,
     RoguelikeResonanceConfig,
     SkillType,
@@ -38,9 +44,13 @@ export const TRANSFORMATIVE_ROGUELIKE_UPGRADES: ReadonlySet<RoguelikeUpgradeType
 ]);
 
 export const ENDLESS_UNLOCK_STAGE = 5;
+export const BLADE_UNLOCK_COST = 500;
+export const HAMMER_UNLOCK_COST = 800;
 export const DAILY_CHALLENGE_UNLOCK_STAGE = 3;
 export const DAILY_CHALLENGE_WAVES = 5;
 export const DAILY_CHALLENGE_REWARD_GOLD = 150;
+export const DAILY_CHALLENGE_HONOR_REWARD = 30;
+export const DAILY_CHALLENGE_THREE_STAR_BONUS = 50;
 
 export const ENDLESS_AFFIX_KEYS: EndlessAffixType[] = [
     'frenzyEnemies',
@@ -49,6 +59,58 @@ export const ENDLESS_AFFIX_KEYS: EndlessAffixType[] = [
     'arcaneSurge',
     'volatileFoes'
 ];
+
+export const DAILY_BONUS_AFFIX_KEYS: DailyBonusAffixType[] = [
+    'eliteParade',
+    'rapidBarracks',
+    'gateSiege',
+    'loneWolf'
+];
+
+export const DAILY_WEEK_CHESTS: readonly DailyWeekChestConfig[] = [
+    { days: 2, rewardGold: 120, rewardHonor: 0 },
+    { days: 4, rewardGold: 200, rewardHonor: 0 },
+    { days: 6, rewardGold: 350, rewardHonor: 50 }
+];
+
+export const HONOR_RANKS: readonly HonorRankConfig[] = [
+    { level: 1, title: '见习守卫', minPoints: 0, startSilverBonus: 0, color: new Color(184, 172, 160, 255) },
+    { level: 2, title: '圆桌骑士', minPoints: 100, startSilverBonus: 1, color: new Color(99, 179, 237, 255) },
+    { level: 3, title: '圣殿统领', minPoints: 260, startSilverBonus: 2, color: new Color(72, 187, 120, 255) },
+    { level: 4, title: '铁壁领主', minPoints: 500, startSilverBonus: 3, color: new Color(188, 132, 255, 255) },
+    { level: 5, title: '不朽传奇', minPoints: 850, startSilverBonus: 4, color: new Color(236, 201, 75, 255) },
+    { level: 6, title: '圆桌圣王', minPoints: 1300, startSilverBonus: 5, color: new Color(255, 224, 130, 255) }
+];
+
+export function getHonorRank(points: number): HonorRankConfig {
+    const safePts = Math.max(0, Math.floor(points || 0));
+    let current = HONOR_RANKS[0];
+    for (const rank of HONOR_RANKS) {
+        if (safePts >= rank.minPoints) current = rank;
+    }
+    return current;
+}
+
+export function getNextHonorRank(points: number): HonorRankConfig | null {
+    const safePts = Math.max(0, Math.floor(points || 0));
+    for (const rank of HONOR_RANKS) {
+        if (safePts < rank.minPoints) return rank;
+    }
+    return null;
+}
+
+export function getLocalWeekKey(date: Date = new Date()): string {
+    const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const day = d.getDay(); // 0=周日, 1=周一...
+    const diff = day === 0 ? -6 : 1 - day;
+    d.setDate(d.getDate() + diff);
+    const y = d.getFullYear();
+    const mNum = d.getMonth() + 1;
+    const dNum = d.getDate();
+    const m = mNum < 10 ? `0${mNum}` : `${mNum}`;
+    const dd = dNum < 10 ? `0${dNum}` : `${dNum}`;
+    return `${y}-${m}-${dd}`;
+}
 
 export const THEME = {
     PANEL_BG: new Color(22, 26, 35, 244),         // #161A23 深石板夜蓝
@@ -71,8 +133,51 @@ export const THEME = {
     HP_BUFFER: new Color(245, 218, 150, 235),
 };
 
+export const HERO_SKINS: readonly HeroSkinConfig[] = [
+    {
+        id: 'classic',
+        name: '暗夜守卫',
+        desc: '经典默认外观',
+        unlockDesc: '默认解锁',
+        tint: new Color(255, 255, 255, 255),
+        auraColor: new Color(255, 217, 103, 200),
+        hasAura: false
+    },
+    {
+        id: 'paladin',
+        name: '圣殿金甲',
+        desc: '暖金圣光着色 · 圣殿光环',
+        unlockDesc: '通关第 30 关解锁',
+        tint: new Color(255, 232, 162, 255),
+        auraColor: new Color(255, 214, 96, 225),
+        hasAura: true
+    },
+    {
+        id: 'shadow',
+        name: '暗夜猎手',
+        desc: '幽影紫晶着色 · 暗月光环',
+        unlockDesc: '主线满 90 星（全三星）解锁',
+        tint: new Color(188, 162, 255, 255),
+        auraColor: new Color(168, 120, 255, 225),
+        hasAura: true
+    },
+    {
+        id: 'inferno',
+        name: '烈焰战神',
+        desc: '炽焰赤金着色 · 焚天光环',
+        unlockDesc: '军衔达到「圣殿统领」解锁',
+        tint: new Color(255, 166, 120, 255),
+        auraColor: new Color(255, 108, 56, 230),
+        hasAura: true
+    }
+];
+
+export function getHeroSkinConfig(id: HeroSkinId | undefined): HeroSkinConfig {
+    return HERO_SKINS.find((s) => s.id === id) ?? HERO_SKINS[0];
+}
+
 export const ENEMY_TYPES: EnemyType[] = [
-    'club', 'archer', 'spear', 'swordShield', 'axe', 'flail', 'trident', 'imp', 'drum'
+    'club', 'archer', 'spear', 'swordShield', 'axe', 'flail', 'trident', 'imp', 'drum', 'necromancer', 'siegeCart'
 ];
 
 export const ENEMY_KILL_MILESTONES = [
@@ -135,6 +240,18 @@ export const ENEMY_CONFIG: Record<EnemyType, EnemyConfig> = {
         attackRange: 48, attackCooldown: 1.05, gateDamage: 21, silverReward: 20,
         goldReward: 16, damageReduction: 0, displayScale: 1.1, supportRange: 230,
         color: new Color(171, 82, 49)
+    },
+    necromancer: {
+        unlockStage: 10, hp: 168, speed: 26, attackDamage: 18,
+        attackRange: 56, attackCooldown: 1.25, gateDamage: 18, silverReward: 16,
+        goldReward: 14, damageReduction: 0.1, displayScale: 1.12, supportRange: 240,
+        color: new Color(92, 196, 132)
+    },
+    siegeCart: {
+        unlockStage: 12, hp: 310, speed: 21, attackDamage: 28,
+        attackRange: 58, attackCooldown: 1.5, gateDamage: 42, silverReward: 20,
+        goldReward: 18, damageReduction: 0.3, displayScale: 1.18, supportRange: 0,
+        color: new Color(138, 92, 64)
     }
 };
 
@@ -147,7 +264,9 @@ export const ENEMY_GALLERY_NAMES: Record<EnemyType, string> = {
     flail: '骷髅链锤兵',
     trident: '骷髅三叉戟兵',
     imp: '骷髅小鬼',
-    drum: '骷髅战鼓手'
+    drum: '骷髅战鼓手',
+    necromancer: '骷髅死灵法师',
+    siegeCart: '骨刺攻城车'
 };
 
 export const ENEMY_GALLERY_HINTS: Record<EnemyType, string> = {
@@ -159,7 +278,9 @@ export const ENEMY_GALLERY_HINTS: Record<EnemyType, string> = {
     flail: '长柄挥击，打击范围宽',
     trident: '高血量，长距离突刺',
     imp: '高速突进，攻击频率极高',
-    drum: '战鼓支援，鼓舞附近敌军'
+    drum: '战鼓支援，鼓舞附近敌军',
+    necromancer: '周期召唤小鬼并治疗周围敌军，建议集火',
+    siegeCart: '高甲高血且免疫击退，撞击城门极痛'
 };
 
 export const SKILL_GALLERY_EFFECTS: Record<SkillType, string> = {
@@ -228,17 +349,56 @@ export const ENDLESS_AFFIXES: Record<EndlessAffixType, EndlessAffixConfig> = {
     }
 };
 
+export const DAILY_BONUS_AFFIXES: Record<DailyBonusAffixType, DailyBonusAffixConfig> = {
+    eliteParade: {
+        id: 'eliteParade',
+        name: '精英围城',
+        desc: '每波必出 1 名精英怪，击杀精英额外掉落 15 银 + 5 金',
+        color: new Color(245, 166, 35, 255)
+    },
+    rapidBarracks: {
+        id: 'rapidBarracks',
+        name: '急速征召',
+        desc: '士兵召唤消耗 -2 银，敌军数量 +30%',
+        color: THEME.ALLY_GREEN
+    },
+    gateSiege: {
+        id: 'gateSiege',
+        name: '攻城重压',
+        desc: '敌军对城门伤害 +35%，英雄技能冷却 -30%',
+        color: new Color(238, 128, 62, 255)
+    },
+    loneWolf: {
+        id: 'loneWolf',
+        name: '孤胆英雄',
+        desc: '士兵生命 -25%，英雄攻击 +40%',
+        color: new Color(188, 132, 255, 255)
+    }
+};
+
 export const ACHIEVEMENTS: readonly AchievementConfig[] = [
-    { id: 'kill_100', title: '初出茅庐', desc: '累计击杀 100 名敌人', metric: 'totalKills', target: 100, rewardGold: 60 },
-    { id: 'kill_500', title: '百战沙场', desc: '累计击杀 500 名敌人', metric: 'totalKills', target: 500, rewardGold: 120 },
-    { id: 'kill_2000', title: '千军破阵', desc: '累计击杀 2000 名敌人', metric: 'totalKills', target: 2000, rewardGold: 250 },
-    { id: 'perfect_1', title: '铜墙铁壁', desc: '达成 1 次无伤守城（通关时城门满血）', metric: 'perfectClears', target: 1, rewardGold: 100 },
-    { id: 'perfect_5', title: '不动如山', desc: '达成 5 次无伤守城（通关时城门满血）', metric: 'perfectClears', target: 5, rewardGold: 220 },
-    { id: 'unlock_all_soldiers', title: '军团统帅', desc: '解锁全部 6 种我方兵种', metric: 'unlockedSoldiers', target: 6, rewardGold: 180 },
-    { id: 'summon_200', title: '兵海战术', desc: '累计召唤 200 名士兵', metric: 'totalSummons', target: 200, rewardGold: 100 },
-    { id: 'endless_10', title: '无尽守望', desc: '在无尽模式坚持至第 10 波', metric: 'highestEndlessWave', target: 10, rewardGold: 150 },
-    { id: 'endless_25', title: '传奇守城者', desc: '在无尽模式坚持至第 25 波', metric: 'highestEndlessWave', target: 25, rewardGold: 350 },
-    { id: 'daily_1', title: '日行一胜', desc: '完成 1 次每日挑战', metric: 'dailyChallengeClears', target: 1, rewardGold: 120 }
+    { id: 'kill_100', title: '初出茅庐', desc: '累计击杀 100 名敌人', metric: 'totalKills', target: 100, rewardGold: 60, rewardHonor: 10 },
+    { id: 'kill_500', title: '百战沙场', desc: '累计击杀 500 名敌人', metric: 'totalKills', target: 500, rewardGold: 120, rewardHonor: 20 },
+    { id: 'kill_2000', title: '千军破阵', desc: '累计击杀 2000 名敌人', metric: 'totalKills', target: 2000, rewardGold: 250, rewardHonor: 35 },
+    { id: 'perfect_1', title: '铜墙铁壁', desc: '达成 1 次无伤守城（通关时城门满血）', metric: 'perfectClears', target: 1, rewardGold: 100, rewardHonor: 15 },
+    { id: 'perfect_5', title: '不动如山', desc: '达成 5 次无伤守城（通关时城门满血）', metric: 'perfectClears', target: 5, rewardGold: 220, rewardHonor: 30 },
+    { id: 'unlock_all_soldiers', title: '军团统帅', desc: '解锁全部 6 种我方兵种', metric: 'unlockedSoldiers', target: 6, rewardGold: 180, rewardHonor: 25 },
+    { id: 'summon_200', title: '兵海战术', desc: '累计召唤 200 名士兵', metric: 'totalSummons', target: 200, rewardGold: 100, rewardHonor: 15 },
+    { id: 'endless_10', title: '无尽守望', desc: '在无尽模式坚持至第 10 波', metric: 'highestEndlessWave', target: 10, rewardGold: 150, rewardHonor: 20 },
+    { id: 'endless_25', title: '传奇守城者', desc: '在无尽模式坚持至第 25 波', metric: 'highestEndlessWave', target: 25, rewardGold: 350, rewardHonor: 40 },
+    { id: 'daily_1', title: '日行一胜', desc: '完成 1 次每日挑战', metric: 'dailyChallengeClears', target: 1, rewardGold: 120, rewardHonor: 20 },
+    { id: 'star3_5', title: '完美首战', desc: '主线关卡达成 5 关三星评定', metric: 'threeStarStages', target: 5, rewardGold: 100, rewardHonor: 15 },
+    { id: 'star3_15', title: '无懈可击', desc: '主线关卡达成 15 关三星评定', metric: 'threeStarStages', target: 15, rewardGold: 220, rewardHonor: 30 },
+    { id: 'star3_30', title: '星冠满耀', desc: '主线全部 30 关达成三星评定', metric: 'threeStarStages', target: 30, rewardGold: 450, rewardHonor: 40 },
+    { id: 'res_1', title: '初窥共鸣', desc: '累计触发 1 次肉鸽双词条共鸣', metric: 'totalResonances', target: 1, rewardGold: 80, rewardHonor: 10 },
+    { id: 'res_5', title: '奥术谐振', desc: '累计触发 5 次肉鸽双词条共鸣', metric: 'totalResonances', target: 5, rewardGold: 160, rewardHonor: 20 },
+    { id: 'res_15', title: '共鸣大师', desc: '累计触发 15 次肉鸽双词条共鸣', metric: 'totalResonances', target: 15, rewardGold: 300, rewardHonor: 35 },
+    { id: 'boss_3', title: '斩将夺旗', desc: '累计击败 3 次守关 Boss', metric: 'totalBossKills', target: 3, rewardGold: 100, rewardHonor: 15 },
+    { id: 'boss_15', title: '屠龙勇者', desc: '累计击败 15 次守关 Boss', metric: 'totalBossKills', target: 15, rewardGold: 220, rewardHonor: 25 },
+    { id: 'boss_30', title: '暗影克星', desc: '累计击败 30 次守关 Boss', metric: 'totalBossKills', target: 30, rewardGold: 380, rewardHonor: 40 },
+    { id: 'emile_5', title: '猎魔新秀', desc: '敌军图鉴里程碑累计达成 5 档', metric: 'enemyMilestonesCount', target: 5, rewardGold: 100, rewardHonor: 15 },
+    { id: 'emile_15', title: '博物学者', desc: '敌军图鉴里程碑累计达成 15 档', metric: 'enemyMilestonesCount', target: 15, rewardGold: 220, rewardHonor: 25 },
+    { id: 'emile_27', title: '全境通晓', desc: '敌军图鉴全部 27 档里程碑满达成', metric: 'enemyMilestonesCount', target: 27, rewardGold: 420, rewardHonor: 40 }
 ];
 
 export const SOLDIER_SYNERGIES: Record<SoldierSynergyId, SoldierSynergyConfig> = {
@@ -288,3 +448,16 @@ export const ROGUELIKE_RESONANCES: readonly RoguelikeResonanceConfig[] = [
         color: new Color(188, 132, 255, 255)
     }
 ];
+
+/** 局内银币经济参数集中维护，便于按实机反馈继续校准。 */
+export const BATTLE_ECONOMY = {
+    startingSilver: 15,
+    lateStageStartingSilver: 20,
+    lateStageSilverPerThreeStages: 5,
+    silverRegenInterval: 2,
+    soldierDiscountPerStack: 2,
+    gateRepairBaseCost: 30,
+    gateRepairCostStep: 15,
+    gateRepairCostCap: 90,
+    battleInspireCost: 45
+} as const;

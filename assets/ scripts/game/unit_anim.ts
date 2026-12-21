@@ -224,6 +224,28 @@ export function stepUnitAnim(
                 }
                 break;
             }
+            case 'hammer': {
+                if (p < 0.32) {
+                    const w = p / 0.32;
+                    atkX = -d * 10 * w;
+                    atkAngle = d * 22 * w;
+                    atkSx = 1 - 0.08 * w;
+                    atkSy = 1 + 0.14 * w;
+                } else if (p < 0.58) {
+                    const s = (p - 0.32) / 0.26;
+                    atkX = d * (-10 + 34 * s);
+                    atkAngle = d * (22 - 48 * s);
+                    atkSx = 1 + 0.26 * s;
+                    atkSy = 1 - 0.18 * s;
+                } else {
+                    const r = 1 - (p - 0.58) / 0.42;
+                    atkX = d * 24 * r;
+                    atkAngle = -d * 26 * r;
+                    atkSx = 1 + 0.26 * r;
+                    atkSy = 1 - 0.18 * r;
+                }
+                break;
+            }
             case 'shotgun':
             case 'bladeWave': {
                 const recoil = p < 0.28 ? p / 0.28 : Math.max(0, 1 - (p - 0.28) / 0.72);

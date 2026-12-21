@@ -1,8 +1,8 @@
 import { sys } from 'cc';
 import { DAILY_AD_GOLD_LIMIT, DAILY_TASKS, ENEMY_TYPES } from './config';
-import type { EnemyType, SaveData, SkillType } from './types';
+import type { EnemyType, HeroSkinId, SaveData, SkillType } from './types';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 8;
 
 export const SAVE_MIGRATIONS: Partial<Record<number, (data: Partial<SaveData>) => Partial<SaveData>>> = {
     1: (data) => ({
@@ -31,6 +31,59 @@ export const SAVE_MIGRATIONS: Partial<Record<number, (data: Partial<SaveData>) =
         dailyChallengeCleared: data.dailyChallengeCleared ?? false,
         dailyChallengeClears: data.dailyChallengeClears ?? 0,
         achievementClaimed: Array.isArray(data.achievementClaimed) ? data.achievementClaimed : []
+    }),
+    // v5 → v6：星级评定、星级宝箱、敌军图鉴击杀计数/里程碑、新手引导标记、无尽战绩历史
+    5: (data) => {
+        const maxStage = nonNegativeInteger(data.maxCompletedStage, 0);
+        return {
+            ...data,
+            // 已有通关进度的老玩家视为已完成引导，避免升级后重复弹出
+            tutorialDone: data.tutorialDone === true || maxStage > 0,
+            stageStars:
+                data.stageStars && typeof data.stageStars === 'object' && !Array.isArray(data.stageStars)
+                    ? data.stageStars
+                    : {},
+            starChestsClaimed: Array.isArray(data.starChestsClaimed) ? data.starChestsClaimed : [],
+            enemyKills:
+                data.enemyKills && typeof data.enemyKills === 'object' && !Array.isArray(data.enemyKills)
+                    ? data.enemyKills
+                    : {},
+            enemyMilestoneClaimed:
+                data.enemyMilestoneClaimed &&
+                typeof data.enemyMilestoneClaimed === 'object' &&
+                !Array.isArray(data.enemyMilestoneClaimed)
+                    ? data.enemyMilestoneClaimed
+                    : {},
+            endlessRankHistory: Array.isArray(data.endlessRankHistory) ? data.endlessRankHistory : []
+        };
+    },
+    // v6 → v7：每日挑战 2.0（周累计打卡与宝箱、最佳城门血量）、成就 2.0 与军团荣誉体系
+    6: (data) => ({
+        ...data,
+        dailyChallengeWeekKey:
+            typeof data.dailyChallengeWeekKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.dailyChallengeWeekKey)
+                ? data.dailyChallengeWeekKey
+                : undefined,
+        dailyChallengeWeekCount: nonNegativeInteger(data.dailyChallengeWeekCount, 0),
+        dailyChallengeWeekChests: Array.isArray(data.dailyChallengeWeekChests)
+            ? data.dailyChallengeWeekChests
+            : [],
+        dailyChallengeBestGatePct:
+            typeof data.dailyChallengeBestGatePct === 'number' && Number.isFinite(data.dailyChallengeBestGatePct)
+                ? Math.max(0, Math.min(100, Math.round(data.dailyChallengeBestGatePct)))
+                : undefined,
+        dailyChallengeBestDate:
+            typeof data.dailyChallengeBestDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.dailyChallengeBestDate)
+                ? data.dailyChallengeBestDate
+                : undefined,
+        honorPoints: nonNegativeInteger(data.honorPoints, 0),
+        totalResonances: nonNegativeInteger(data.totalResonances, 0),
+        totalBossKills: nonNegativeInteger(data.totalBossKills, 0)
+    }),
+    // v7 → v8：V1.1 第 3 把武器（雷霆战锤）解锁状态
+    7: (data) => ({
+        ...data,
+        hammerUnlocked: data.hammerUnlocked === true
     })
 };
 
@@ -158,7 +211,15 @@ export function loadSaveIntoTarget(
         const claimedTasks = Array.isArray(parsed.dailyClaimed) ? parsed.dailyClaimed : [];
         target.dailyClaimed = DAILY_TASKS.map((_, index) => claimedTasks[index] === true);
         target.bladeUnlocked = parsed.bladeUnlocked === true;
-        target.equippedWeapon = parsed.equippedWeapon === 'blade' && target.bladeUnlocked ? 'blade' : 'shotgun';
+        target.hammerUnlocked = parsed.hammerUnlocked === true;
+        target.equippedWeapon =
+            parsed.equippedWeapon === 'hammer' && target.hammerUnlocked
+                ? 'hammer'
+                : parsed.equippedWeapon === 'blade' && target.bladeUnlocked
+                    ? 'blade'
+                    : 'shotgun';
+        const skin = parsed.equippedHeroSkin;
+        target.equippedHeroSkin = (skin === 'paladin' || skin === 'shadow' || skin === 'inferno') ? skin : 'classic';
         target.healthLevel = Math.min(10, nonNegativeInteger(parsed.healthLevel, 0));
         target.attackLevel = Math.min(10, nonNegativeInteger(parsed.attackLevel, 0));
         target.weaponLevel = Math.min(10, nonNegativeInteger(parsed.weaponLevel, 0));
@@ -186,26 +247,53 @@ export function loadSaveIntoTarget(
                 : undefined;
         target.dailyChallengeCleared = parsed.dailyChallengeCleared === true;
         target.dailyChallengeClears = nonNegativeInteger(parsed.dailyChallengeClears, 0);
+        target.dailyChallengeWeekKey =
+            typeof parsed.dailyChallengeWeekKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.dailyChallengeWeekKey)
+                ? parsed.dailyChallengeWeekKey
+                : undefined;
+        target.dailyChallengeWeekCount = Math.min(7, nonNegativeInteger(parsed.dailyChallengeWeekCount, 0));
+        target.dailyChallengeWeekChests = Array.isArray(parsed.dailyChallengeWeekChests)
+            ? Array.from(new Set(
+                parsed.dailyChallengeWeekChests.filter(
+                    (item): item is number => typeof item === 'number' && Number.isInteger(item) && item > 0
+                )
+            ))
+            : [];
+        target.dailyChallengeBestGatePct =
+            typeof parsed.dailyChallengeBestGatePct === 'number' && Number.isFinite(parsed.dailyChallengeBestGatePct)
+                ? Math.max(0, Math.min(100, Math.round(parsed.dailyChallengeBestGatePct)))
+                : undefined;
+        target.dailyChallengeBestDate =
+            typeof parsed.dailyChallengeBestDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.dailyChallengeBestDate)
+                ? parsed.dailyChallengeBestDate
+                : undefined;
+        target.honorPoints = nonNegativeInteger(parsed.honorPoints, 0);
+        target.totalResonances = nonNegativeInteger(parsed.totalResonances, 0);
+        target.totalBossKills = nonNegativeInteger(parsed.totalBossKills, 0);
         target.achievementClaimed = Array.isArray(parsed.achievementClaimed)
             ? parsed.achievementClaimed.filter((item): item is string => typeof item === 'string')
             : [];
-        target.tutorialDone = parsed.tutorialDone === true;
+        target.tutorialDone = parsed.tutorialDone === true || target.maxCompletedStage > 0;
         const starsRecord: Record<number, number> = {};
         if (parsed.stageStars && typeof parsed.stageStars === 'object' && !Array.isArray(parsed.stageStars)) {
-            for (const [key, val] of Object.entries(parsed.stageStars)) {
+            const rawStars = parsed.stageStars as Record<string, unknown>;
+            for (const key of Object.keys(rawStars)) {
+                const val = rawStars[key];
                 const stageNum = Number(key);
                 if (Number.isInteger(stageNum) && stageNum >= 1 && stageNum <= 30 && typeof val === 'number') {
                     starsRecord[stageNum] = Math.max(1, Math.min(3, Math.floor(val)));
                 }
             }
-        } else if (target.maxCompletedStage > 0) {
-            for (let s = 1; s <= target.maxCompletedStage; s++) {
-                starsRecord[s] = 1;
-            }
+        }
+        // 老存档或缺失条目：已通关关卡至少保底 1 星，保证星级宝箱进度不倒退
+        for (let s = 1; s <= target.maxCompletedStage; s++) {
+            if (starsRecord[s] === undefined) starsRecord[s] = 1;
         }
         target.stageStars = starsRecord;
         target.starChestsClaimed = Array.isArray(parsed.starChestsClaimed)
-            ? parsed.starChestsClaimed.filter((item): item is number => typeof item === 'number' && Number.isInteger(item))
+            ? Array.from(new Set(
+                parsed.starChestsClaimed.filter((item): item is number => typeof item === 'number' && Number.isInteger(item))
+            ))
             : [];
         const enemyKillsRecord: Partial<Record<EnemyType, number>> = {};
         if (parsed.enemyKills && typeof parsed.enemyKills === 'object' && !Array.isArray(parsed.enemyKills)) {
@@ -230,7 +318,7 @@ export function loadSaveIntoTarget(
             }
         }
         target.enemyMilestoneClaimed = enemyMilestoneRecord;
-        const endlessHistory: { wave: number; date: string; weapon: 'shotgun' | 'blade' }[] = [];
+        const endlessHistory: { wave: number; date: string; weapon: 'shotgun' | 'blade' | 'hammer' }[] = [];
         if (Array.isArray(parsed.endlessRankHistory)) {
             for (const entry of parsed.endlessRankHistory) {
                 if (
@@ -244,7 +332,7 @@ export function loadSaveIntoTarget(
                     endlessHistory.push({
                         wave: entry.wave,
                         date: entry.date.slice(0, 16),
-                        weapon: entry.weapon === 'blade' ? 'blade' : 'shotgun'
+                        weapon: entry.weapon === 'hammer' ? 'hammer' : (entry.weapon === 'blade' ? 'blade' : 'shotgun')
                     });
                 }
             }

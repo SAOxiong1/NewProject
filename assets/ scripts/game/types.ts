@@ -1,6 +1,17 @@
 import type { Button, Color, Label, Node, SpriteFrame } from 'cc';
 
-export type WeaponType = 'shotgun' | 'blade';
+export type WeaponType = 'shotgun' | 'blade' | 'hammer';
+export type HeroSkinId = 'classic' | 'paladin' | 'shadow' | 'inferno';
+
+export interface HeroSkinConfig {
+    id: HeroSkinId;
+    name: string;
+    desc: string;
+    unlockDesc: string;
+    tint: Color;
+    auraColor: Color;
+    hasAura: boolean;
+}
 export type SkillType = 'shotgunBlast' | 'arrowRain' | 'iceRing' | 'kingHorn' | 'firewave' | 'inferno';
 export type ProjectileVisual = 'default' | 'shotgunBlast' | 'firewave';
 export type SoldierType = 'infantry' | 'archer' | 'spearman' | 'heavy' | 'healer' | 'knight';
@@ -12,7 +23,18 @@ export interface SoldierSynergyConfig {
     shortDesc: string;
     color: Color;
 }
-export type EnemyType = 'club' | 'archer' | 'spear' | 'swordShield' | 'axe' | 'flail' | 'trident' | 'imp' | 'drum';
+export type EnemyType =
+    | 'club'
+    | 'archer'
+    | 'spear'
+    | 'swordShield'
+    | 'axe'
+    | 'flail'
+    | 'trident'
+    | 'imp'
+    | 'drum'
+    | 'necromancer'
+    | 'siegeCart';
 export type SkillSlot = 0 | 1;
 export type PermanentUpgrade = 'health' | 'attack' | 'weapon' | 'skill' | 'legion' | 'fortress';
 
@@ -44,13 +66,44 @@ export interface EndlessAffixConfig {
     color: Color;
 }
 
+export type DailyBonusAffixType =
+    | 'eliteParade'
+    | 'rapidBarracks'
+    | 'gateSiege'
+    | 'loneWolf';
+
+export interface DailyBonusAffixConfig {
+    id: DailyBonusAffixType;
+    name: string;
+    desc: string;
+    color: Color;
+}
+
+export interface DailyWeekChestConfig {
+    days: number;
+    rewardGold: number;
+    rewardHonor: number;
+}
+
+export interface HonorRankConfig {
+    level: number;
+    title: string;
+    minPoints: number;
+    startSilverBonus: number;
+    color: Color;
+}
+
 export type AchievementMetric =
     | 'totalKills'
     | 'perfectClears'
     | 'unlockedSoldiers'
     | 'totalSummons'
     | 'highestEndlessWave'
-    | 'dailyChallengeClears';
+    | 'dailyChallengeClears'
+    | 'threeStarStages'
+    | 'totalResonances'
+    | 'totalBossKills'
+    | 'enemyMilestonesCount';
 
 export interface AchievementConfig {
     id: string;
@@ -59,6 +112,7 @@ export interface AchievementConfig {
     metric: AchievementMetric;
     target: number;
     rewardGold: number;
+    rewardHonor: number;
 }
 
 export type ButtonState = 'normal' | 'available' | 'selected' | 'disabled';
@@ -85,6 +139,8 @@ export type ModalType =
     | 'stageSelect'
     | 'signIn'
     | 'dailyTasks'
+    | 'dailyChallenge'
+    | 'heroSkins'
     | 'roguelikeUpgrade'
     | 'roguelikeOverview'
     | 'endlessRank';
@@ -93,6 +149,7 @@ export type AttackAnimStyle =
     | 'none'
     | 'punch'
     | 'blade'
+    | 'hammer'
     | 'shotgun'
     | 'bladeWave'
     | 'infantrySlash'
@@ -211,6 +268,8 @@ export interface EnemyData {
     bossSmashChargeTimer?: number;
     bossSmashWarningNode?: Node | null;
     slowTimer: number;
+    stunTimer?: number;
+    stunNode?: Node | null;
     burnTimer: number;
     burnTick: number;
     buffTimer: number;
@@ -290,7 +349,9 @@ export interface SaveData {
     dailyUpgrades: number;
     dailyClaimed: boolean[];
     bladeUnlocked: boolean;
+    hammerUnlocked?: boolean;
     equippedWeapon: WeaponType;
+    equippedHeroSkin?: HeroSkinId;
     healthLevel: number;
     attackLevel: number;
     weaponLevel: number;
@@ -305,6 +366,14 @@ export interface SaveData {
     dailyChallengeDate?: string;
     dailyChallengeCleared: boolean;
     dailyChallengeClears: number;
+    dailyChallengeWeekKey?: string;
+    dailyChallengeWeekCount: number;
+    dailyChallengeWeekChests: number[];
+    dailyChallengeBestGatePct?: number;
+    dailyChallengeBestDate?: string;
+    honorPoints: number;
+    totalResonances: number;
+    totalBossKills: number;
     achievementClaimed: string[];
     tutorialDone?: boolean;
     stageStars?: Record<number, number>;
@@ -316,8 +385,11 @@ export interface SaveData {
 
 export interface DouyinRewardedVideoAd {
     show: () => Promise<void>;
+    load?: () => Promise<void>;
     onClose: (callback: (result?: { isEnded?: boolean }) => void) => void;
-    onError: (callback: (error?: { errMsg?: string }) => void) => void;
+    offClose?: (callback?: (result?: { isEnded?: boolean }) => void) => void;
+    onError: (callback: (error?: { errMsg?: string; errCode?: number }) => void) => void;
+    offError?: (callback?: (error?: { errMsg?: string; errCode?: number }) => void) => void;
 }
 
 export interface DouyinSidebarApi {
@@ -328,6 +400,8 @@ export interface DouyinSidebarApi {
         fail?: () => void;
     }) => void;
     onShow?: (callback: (result?: { launch_from?: string; location?: string }) => void) => void;
+    onHide?: (callback: () => void) => void;
+    getLaunchOptionsSync?: () => { launch_from?: string; location?: string; query?: Record<string, string> } | undefined;
     navigateToScene?: (options: {
         scene: 'sidebar';
         fail?: (error?: { errMsg?: string }) => void;

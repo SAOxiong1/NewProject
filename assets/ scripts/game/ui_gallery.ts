@@ -6,11 +6,14 @@ import {
     ENEMY_GALLERY_NAMES,
     ENEMY_KILL_MILESTONES,
     ENEMY_TYPES,
+    getHonorRank,
+    getNextHonorRank,
     SKILL_GALLERY_EFFECTS,
     THEME
 } from './config';
 import type { AchievementMetric, EnemyType, SaveData, SkillType, SoldierType, UIButtonHandle } from './types';
 import { createModalOverlay, type ModalHost } from './ui_modals';
+import { drawSiegeCartVector } from './ui_icons';
 
 export interface GalleryModalContext {
     host: ModalHost;
@@ -308,12 +311,22 @@ export function openGalleryModalView(ctx: GalleryModalContext) {
                     unlocked,
                     cardPosition(index),
                     (portrait) => {
+                        if (type === 'siegeCart') {
+                            drawSiegeCartVector(portrait, 1.05, !unlocked);
+                            return;
+                        }
                         const frame = ctx.enemyFrames[type] || ctx.fallbackOrcSprite || ctx.fallbackTrollSprite;
                         if (!frame) return;
                         const sprite = portrait.addComponent(Sprite);
                         sprite.sizeMode = Sprite.SizeMode.CUSTOM;
                         sprite.spriteFrame = ctx.getCleanUnitFrame(frame);
-                        sprite.color = unlocked ? Color.WHITE : new Color(32, 28, 26, 210);
+                        if (!unlocked) {
+                            sprite.color = new Color(32, 28, 26, 210);
+                        } else if (type === 'necromancer') {
+                            sprite.color = new Color(138, 255, 178, 255);
+                        } else {
+                            sprite.color = Color.WHITE;
+                        }
                     }
                 );
                 if (claimableMilestone) {
@@ -344,16 +357,171 @@ export function openGalleryModalView(ctx: GalleryModalContext) {
     };
     rebuildEnemyPages();
 
-    const achievementPageSize = 5;
-    const achievementPageCount = Math.ceil(ACHIEVEMENTS.length / achievementPageSize);
+    const achievementPageSize = 4;
+    let achievementFilter: 'active' | 'done' = 'active';
+    let achievementPageCount = 1;
+    const getFilteredAchievements = () => {
+        if (achievementFilter === 'done') {
+            return ACHIEVEMENTS.filter((ach) => save.achievementClaimed.includes(ach.id));
+        }
+        // 进行中优先把“可领取”排在最前
+        return ACHIEVEMENTS
+            .filter((ach) => !save.achievementClaimed.includes(ach.id))
+            .slice()
+            .sort((a, b) => {
+                const aReady = ctx.getAchievementProgress(a.metric) >= a.target ? 1 : 0;
+                const bReady = ctx.getAchievementProgress(b.metric) >= b.target ? 1 : 0;
+                return bReady - aReady;
+            });
+    };
+    const drawHonorBadge = (parent: Node, rankColor: Color, level: number) => {
+        const badge = host.createNode(parent, 'HonorRankBadge', -240, 0);
+        badge.addComponent(UITransform).setContentSize(64, 68);
+        const g = badge.addComponent(Graphics);
+        // 盾牌轮廓（纯矢量零包体增量）
+        g.fillColor = new Color(20, 24, 34, 255);
+        g.moveTo(0, 30);
+        g.lineTo(26, 18);
+        g.lineTo(22, -12);
+        g.lineTo(0, -30);
+        g.lineTo(-22, -12);
+        g.lineTo(-26, 18);
+        g.close();
+        g.fill();
+        g.strokeColor = rankColor;
+        g.lineWidth = 3;
+        g.moveTo(0, 30);
+        g.lineTo(26, 18);
+        g.lineTo(22, -12);
+        g.lineTo(0, -30);
+        g.lineTo(-22, -12);
+        g.lineTo(-26, 18);
+        g.close();
+        g.stroke();
+        // 内嵌星徽
+        g.fillColor = rankColor;
+        g.circle(0, 4, 10);
+        g.fill();
+        const lvLbl = host.createLabel(badge, `${level}`, 0, 4, 14, THEME.OUTLINE_DARK, 0);
+        lvLbl.isBold = true;
+    };
     const rebuildAchievementPages = () => {
         achievementCards.destroyAllChildren();
         achievementPageRoots.length = 0;
+
+        // 顶部：军团荣誉等级条 + 当前军衔徽章 + 筛选按钮
+        const honorPoints = Math.max(0, save.honorPoints || 0);
+        const rank = getHonorRank(honorPoints);
+        const nextRank = getNextHonorRank(honorPoints);
+        const honorPanel = host.createPanel(achievementCards, 'HonorRankBanner', 0, 268, 580, 106, false, true);
+        drawHonorBadge(honorPanel, rank.color, rank.level);
+
+        const rankLbl = host.createLabel(honorPanel, `${rank.title}`, -192, 26, 20, rank.color);
+        rankLbl.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+        rankLbl.node.getComponent(UITransform)!.setContentSize(200, 28);
+        rankLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+
+        const bonusLbl = host.createLabel(
+            honorPanel,
+            nextRank
+                ? `荣誉 ${honorPoints}/${nextRank.minPoints} · 开局+${rank.startSilverBonus}银`
+                : `荣誉 ${honorPoints}（已满阶）· 开局+${rank.startSilverBonus}银`,
+            -192,
+            0,
+            13,
+            THEME.TEXT_WARM_WHITE
+        );
+        bonusLbl.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+        bonusLbl.node.getComponent(UITransform)!.setContentSize(244, 22);
+        bonusLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+
+        const prevPts = rank.minPoints;
+        const span = nextRank ? Math.max(1, nextRank.minPoints - prevPts) : 1;
+        const honorRatio = nextRank ? Math.max(0, Math.min(1, (honorPoints - prevPts) / span)) : 1;
+        const hBar = host.createNode(honorPanel, 'HonorProgressBar', -70, -26);
+        const hg = hBar.addComponent(Graphics);
+        hg.fillColor = THEME.OUTLINE_DARK;
+        hg.roundRect(-122, -6, 244, 12, 5);
+        hg.fill();
+        if (honorRatio > 0) {
+            hg.fillColor = rank.color;
+            hg.roundRect(-120, -4, Math.max(6, 240 * honorRatio), 8, 4);
+            hg.fill();
+        }
+        hg.strokeColor = THEME.BORDER_GOLD;
+        hg.lineWidth = 1.2;
+        hg.roundRect(-122, -6, 244, 12, 5);
+        hg.stroke();
+
+        const toggleActiveBtn = host.createStyledButton(
+            honorPanel,
+            'AchFilterActive',
+            122,
+            0,
+            104,
+            66,
+            () => {
+                if (achievementFilter === 'active') return;
+                achievementFilter = 'active';
+                achievementPage = 0;
+                rebuildAchievementPages();
+                refreshGallery();
+            },
+            achievementFilter === 'active' ? THEME.GOLD_AMBER : THEME.BORDER_GOLD,
+            84,
+            'default',
+            null
+        );
+        host.setButtonState(toggleActiveBtn, achievementFilter === 'active' ? 'selected' : 'normal');
+        const activeCount = ACHIEVEMENTS.filter((a) => !save.achievementClaimed.includes(a.id)).length;
+        host.createLabel(toggleActiveBtn.node, `进行中\n${activeCount}`, 0, 0, 14, achievementFilter === 'active' ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_WHITE).lineHeight = 20;
+
+        const toggleDoneBtn = host.createStyledButton(
+            honorPanel,
+            'AchFilterDone',
+            232,
+            0,
+            104,
+            66,
+            () => {
+                if (achievementFilter === 'done') return;
+                achievementFilter = 'done';
+                achievementPage = 0;
+                rebuildAchievementPages();
+                refreshGallery();
+            },
+            achievementFilter === 'done' ? THEME.ALLY_GREEN : THEME.BORDER_GOLD,
+            84,
+            'default',
+            null
+        );
+        host.setButtonState(toggleDoneBtn, achievementFilter === 'done' ? 'selected' : 'normal');
+        const doneCount = save.achievementClaimed.length;
+        host.createLabel(toggleDoneBtn.node, `已领取\n${doneCount}`, 0, 0, 14, achievementFilter === 'done' ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_WHITE).lineHeight = 20;
+
+        const filtered = getFilteredAchievements();
+        achievementPageCount = Math.max(1, Math.ceil(filtered.length / achievementPageSize));
+        achievementPage = Math.max(0, Math.min(achievementPage, achievementPageCount - 1));
+
+        if (filtered.length === 0) {
+            const pageRoot = host.createNode(achievementCards, 'AchievementPage_Empty');
+            achievementPageRoots.push(pageRoot);
+            host.createLabel(
+                pageRoot,
+                achievementFilter === 'done' ? '尚未领取任何成就奖励' : '恭喜！全部成就已达成并领取',
+                0,
+                -40,
+                18,
+                THEME.TEXT_WARM_GRAY
+            );
+            return;
+        }
+
         for (let page = 0; page < achievementPageCount; page++) {
             const pageRoot = host.createNode(achievementCards, `AchievementPage_${page + 1}`);
             achievementPageRoots.push(pageRoot);
-            ACHIEVEMENTS.slice(page * achievementPageSize, (page + 1) * achievementPageSize).forEach((ach, idx) => {
-                const y = 248 - idx * 142;
+            filtered.slice(page * achievementPageSize, (page + 1) * achievementPageSize).forEach((ach, idx) => {
+                const y = 136 - idx * 140;
                 const progress = Math.min(ach.target, ctx.getAchievementProgress(ach.metric));
                 const completed = progress >= ach.target;
                 const claimed = save.achievementClaimed.includes(ach.id);
@@ -363,7 +531,7 @@ export function openGalleryModalView(ctx: GalleryModalContext) {
                     0,
                     y,
                     580,
-                    128,
+                    126,
                     false,
                     completed && !claimed
                 );
@@ -425,14 +593,19 @@ export function openGalleryModalView(ctx: GalleryModalContext) {
                     ctx.btnSecondarySlateSprite
                 );
                 host.setButtonState(claimBtn, claimed ? 'disabled' : completed ? 'available' : 'disabled');
-                host.createLabel(
+                const claimLbl = host.createLabel(
                     claimBtn.node,
-                    claimed ? '已领取' : completed ? `领 +${ach.rewardGold}金` : `+${ach.rewardGold}金`,
+                    claimed
+                        ? '已领取'
+                        : completed
+                            ? `领+${ach.rewardGold}金\n+${ach.rewardHonor}荣誉`
+                            : `+${ach.rewardGold}金\n+${ach.rewardHonor}荣誉`,
                     0,
                     0,
-                    15,
+                    13,
                     claimed ? THEME.TEXT_WARM_GRAY : completed ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_WHITE
                 );
+                claimLbl.lineHeight = 19;
             });
             pageRoot.active = page === achievementPage;
         }

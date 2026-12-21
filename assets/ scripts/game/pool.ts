@@ -1,6 +1,6 @@
 import { Graphics, Node, Tween, UIOpacity } from 'cc';
 
-export const DEFAULT_POOL_MAX_SIZE = 96;
+export const DEFAULT_POOL_MAX_SIZE = 128;
 
 export function takePooledNode(pool: Node[]): Node | null {
     while (pool.length > 0) {
@@ -63,6 +63,7 @@ export function recyclePooledNode(
         return;
     }
     node.active = false;
+    node.removeFromParent();
     node.setPosition(0, 0, 0);
     node.setScale(1, 1, 1);
     node.angle = 0;

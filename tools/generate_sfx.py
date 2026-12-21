@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import math
 import random
 import shutil
@@ -350,6 +351,43 @@ def make_boss_warn(rng: random.Random) -> list[float]:
     return finish(echo(out, delay=0.13, feedback=0.16, repeats=2))
 
 
+def make_crit_kill(rng: random.Random) -> list[float]:
+    """Crisp bone-crack + punchy low thud for crits and kills."""
+    out = [0.0] * round(0.18 * SAMPLE_RATE)
+    add(out, bandpass(noise(0.032, rng), 2400, 9200), 0.0, 0.42)
+    add(out, oscillator(0.075, 920, 310, "triangle", 0.001, 0.018, 0.12, 0.04), 0.004, 0.55)
+    add(out, oscillator(0.15, 220, 62, "triangle", 0.001, 0.035, 0.15, 0.08), 0.006, 0.78)
+    add(out, lowpass(noise(0.09, rng), 1100), 0.015, 0.22)
+    return finish(out)
+
+
+def make_heal(rng: random.Random) -> list[float]:
+    """Warm gentle D-minor/F-major chime shimmer for healer casts."""
+    out = [0.0] * round(0.36 * SAMPLE_RATE)
+    notes = ((587.33, 0.0, 0.18), (698.46, 0.06, 0.20), (880.0, 0.12, 0.22))
+    for frequency, start, dur in notes:
+        add(out, oscillator(dur, frequency, shape="sine", attack=0.008,
+                            decay=0.05, sustain=0.16, release=0.11,
+                            detune_cents=2.5), start, 0.42)
+        add(out, oscillator(dur * 0.85, frequency * 2.0, shape="triangle", attack=0.006,
+                            decay=0.03, sustain=0.04, release=0.08), start, 0.14)
+    add(out, bandpass(noise(0.14, rng, pink=True), 1600, 4800), 0.02, 0.08)
+    return finish(echo(out, delay=0.08, feedback=0.14, repeats=1))
+
+
+def make_star_clear(rng: random.Random) -> list[float]:
+    """Bright celebratory fanfare chime for 3-star stage clear."""
+    out = [0.0] * round(0.62 * SAMPLE_RATE)
+    notes = ((587.33, 0.0, 0.16), (739.99, 0.09, 0.16), (880.0, 0.18, 0.18), (1174.66, 0.28, 0.30))
+    for frequency, start, dur in notes:
+        add(out, oscillator(dur, frequency, shape="triangle", attack=0.003,
+                            decay=0.04, sustain=0.22, release=0.12,
+                            detune_cents=3.0), start, 0.44)
+        add(out, oscillator(dur, frequency * 2.0, shape="sine", attack=0.003,
+                            decay=0.03, sustain=0.06, release=0.10), start, 0.15)
+    return finish(echo(out, delay=0.09, feedback=0.18, repeats=1))
+
+
 SOUNDS = (
     ("sfx_shotgun.mp3", make_shotgun),
     ("sfx_punch.mp3", make_punch),
@@ -365,6 +403,9 @@ SOUNDS = (
     ("sfx_skill_horn.mp3", make_skill_horn),
     ("sfx_skill_fire.mp3", make_skill_fire),
     ("sfx_boss_warn.mp3", make_boss_warn),
+    ("sfx_crit_kill.mp3", make_crit_kill),
+    ("sfx_heal.mp3", make_heal),
+    ("sfx_star_clear.mp3", make_star_clear),
 )
 
 
@@ -380,6 +421,10 @@ def write_wav(path: Path, samples: list[float]) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate 16-bit arcade SFX bank.")
+    parser.add_argument("--only-missing", action="store_true", help="Only generate missing SFX files.")
+    args = parser.parse_args()
+
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         raise RuntimeError("ffmpeg is required; install it and rerun this script")
@@ -387,7 +432,15 @@ def main() -> None:
     project_root = Path(__file__).resolve().parents[1]
     audio_dir = project_root / "assets" / "resources" / "sfx"
     audio_dir.mkdir(parents=True, exist_ok=True)
-    outputs = [audio_dir / filename for filename, _ in SOUNDS]
+    items = [
+        (filename, generator, audio_dir / filename)
+        for filename, generator in SOUNDS
+        if not (args.only_missing and (audio_dir / filename).exists())
+    ]
+    if not items:
+        print("All SFX files already exist.")
+        return
+    outputs = [path for _, _, path in items]
     conflicts = [path for path in outputs if path.exists()]
     if conflicts:
         names = ", ".join(path.name for path in conflicts)
@@ -398,7 +451,7 @@ def main() -> None:
     try:
         with tempfile.TemporaryDirectory(prefix="run_", dir=TEMP_ROOT) as temp_dir:
             temp_path = Path(temp_dir)
-            for index, ((filename, generator), output_path) in enumerate(zip(SOUNDS, outputs)):
+            for index, (filename, generator, output_path) in enumerate(items):
                 rng = random.Random(0xD00D + index)
                 wav_path = temp_path / f"{output_path.stem}.wav"
                 write_wav(wav_path, generator(rng))

@@ -1,5 +1,5 @@
 import { Color, Graphics, Label, Node, UITransform } from 'cc';
-import { THEME } from './config';
+import { BLADE_UNLOCK_COST, HAMMER_UNLOCK_COST, THEME } from './config';
 import type {
     ButtonState,
     PermanentUpgrade,
@@ -16,6 +16,7 @@ export interface CampUIHandles {
     weaponLabel: Label | null;
     weaponIconNode: Node | null;
     bladeButton: UIButtonHandle | null;
+    weaponCompareButtons: Partial<Record<WeaponType, UIButtonHandle>>;
     weaponCompareBg: Partial<Record<WeaponType, Graphics>>;
     weaponCompareStatus: Partial<Record<WeaponType, Label>>;
     upgradeLabels: Partial<Record<PermanentUpgrade, Label>>;
@@ -46,6 +47,7 @@ export interface CampModalContext {
     isSkillUnlocked: (skill: SkillType) => boolean;
     skillUnlockDescription: (skill: SkillType) => string;
     onPurchaseOrEquipBlade: () => void;
+    onSelectWeapon: (weapon: WeaponType) => void;
     onBuyPermanentUpgrade: (type: PermanentUpgrade) => void;
     onEquipSkill: (skill: SkillType) => void;
 }
@@ -56,6 +58,7 @@ export function createEmptyCampUIHandles(): CampUIHandles {
         weaponLabel: null,
         weaponIconNode: null,
         bladeButton: null,
+        weaponCompareButtons: {},
         weaponCompareBg: {},
         weaponCompareStatus: {},
         upgradeLabels: {},
@@ -89,6 +92,7 @@ export function openCampModalView(ctx: CampModalContext) {
     handles.weaponLabel = host.createLabel(handles.bladeButton.node, '', 22, 0, 19, THEME.TEXT_WARM_WHITE);
     handles.weaponLabel.node.getComponent(UITransform)!.setContentSize(510, 40);
 
+    handles.weaponCompareButtons = {};
     handles.weaponCompareBg = {};
     handles.weaponCompareStatus = {};
     const weaponSpecs: {
@@ -100,42 +104,57 @@ export function openCampModalView(ctx: CampModalContext) {
     }[] = [
         {
             type: 'shotgun',
-            x: -164,
+            x: -218,
             title: '散弹枪',
-            stats: '攻击 14×5/25拳  攻速 0.85s/0.24s',
-            trait: '射程 340 · 扇形击退+近身快拳'
+            stats: '14×5/25拳 · 0.85s',
+            trait: '扇形击退+快拳'
         },
         {
             type: 'blade',
-            x: 164,
+            x: 0,
             title: '烈焰大刀',
-            stats: '攻击 32~58斩/28波  攻速 0.40s',
-            trait: '射程 145~340 · 群伤灼烧+专属火技'
+            stats: '32~58斩/28波 · 0.40s',
+            trait: '群伤灼烧+火技'
+        },
+        {
+            type: 'hammer',
+            x: 218,
+            title: '雷霆战锤',
+            stats: '36~72震/40雷 · 0.52s',
+            trait: '破甲眩晕+连锁雷'
         }
     ];
     for (const spec of weaponSpecs) {
-        const card = host.createNode(panel, `WeaponCompare_${spec.type}`, spec.x, 268);
-        card.addComponent(UITransform).setContentSize(312, 84);
-        const bg = card.addComponent(Graphics);
-        handles.weaponCompareBg[spec.type] = bg;
+        const btn = host.createStyledButton(
+            panel,
+            `WeaponCompare_${spec.type}`,
+            spec.x,
+            268,
+            204,
+            84,
+            () => ctx.onSelectWeapon(spec.type),
+            spec.type === 'hammer' ? THEME.SILVER_BLUE : THEME.GOLD_AMBER,
+            84
+        );
+        handles.weaponCompareButtons[spec.type] = btn;
 
-        const titleLabel = host.createLabel(card, spec.title, -142, 24, 15, THEME.HIGHLIGHT_GOLD, 2);
+        const titleLabel = host.createLabel(btn.node, spec.title, -90, 24, 15, THEME.HIGHLIGHT_GOLD, 2);
         titleLabel.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
         titleLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
         titleLabel.isBold = true;
 
-        const statusLabel = host.createLabel(card, '', 142, 24, 12, THEME.GOLD_AMBER, 2);
+        const statusLabel = host.createLabel(btn.node, '', 90, 24, 12, THEME.GOLD_AMBER, 2);
         statusLabel.node.getComponent(UITransform)!.setAnchorPoint(1, 0.5);
         statusLabel.horizontalAlign = Label.HorizontalAlign.RIGHT;
         handles.weaponCompareStatus[spec.type] = statusLabel;
 
-        const statsLabel = host.createLabel(card, spec.stats, 0, -1, 14, THEME.TEXT_WARM_WHITE, 1);
-        statsLabel.node.getComponent(UITransform)!.setContentSize(296, 24);
+        const statsLabel = host.createLabel(btn.node, spec.stats, 0, -2, 13, THEME.TEXT_WARM_WHITE, 1);
+        statsLabel.node.getComponent(UITransform)!.setContentSize(192, 24);
         statsLabel.enableWrapText = false;
         statsLabel.overflow = Label.Overflow.SHRINK;
 
-        const traitLabel = host.createLabel(card, spec.trait, 0, -24, 13, THEME.TEXT_WARM_GRAY, 1);
-        traitLabel.node.getComponent(UITransform)!.setContentSize(296, 22);
+        const traitLabel = host.createLabel(btn.node, spec.trait, 0, -24, 12, THEME.TEXT_WARM_GRAY, 1);
+        traitLabel.node.getComponent(UITransform)!.setContentSize(192, 22);
         traitLabel.enableWrapText = false;
         traitLabel.overflow = Label.Overflow.SHRINK;
     }
@@ -198,45 +217,57 @@ export function openCampModalView(ctx: CampModalContext) {
 export function refreshCampModalUI(ctx: CampModalContext) {
     const { host, save, handles } = ctx;
     if (handles.goldLabel) handles.goldLabel.string = `局外金币：${save.gold}`;
+    const hammerUnlocked = save.hammerUnlocked === true;
+    const weaponDisplayName = save.equippedWeapon === 'hammer'
+        ? '雷霆战锤'
+        : save.equippedWeapon === 'blade'
+            ? '烈焰大刀'
+            : '散弹枪';
     if (handles.weaponLabel) {
-        handles.weaponLabel.string = save.bladeUnlocked
-            ? (save.equippedWeapon === 'blade' ? '已解锁 · 装备中：烈焰大刀（点击切换）' : '已解锁 · 当前散弹枪（点击装备大刀）')
-            : '购买烈焰大刀　500 金币（解锁专属技能）';
+        if (!save.bladeUnlocked) {
+            handles.weaponLabel.string = `购买烈焰大刀　${BLADE_UNLOCK_COST} 金币（解锁专属火技）`;
+        } else if (!hammerUnlocked) {
+            handles.weaponLabel.string = `购买雷霆战锤　${HAMMER_UNLOCK_COST} 金币（破甲眩晕+连锁雷）`;
+        } else {
+            handles.weaponLabel.string = `已全解锁 · 装备中：${weaponDisplayName}（点击切换）`;
+        }
     }
     if (handles.bladeButton) {
-        const bladeState: ButtonState = save.bladeUnlocked
-            ? (save.equippedWeapon === 'blade' ? 'selected' : 'normal')
-            : (save.gold >= 500 ? 'available' : 'disabled');
+        const bladeState: ButtonState = !save.bladeUnlocked
+            ? (save.gold >= BLADE_UNLOCK_COST ? 'available' : 'disabled')
+            : !hammerUnlocked
+                ? (save.gold >= HAMMER_UNLOCK_COST ? 'available' : 'disabled')
+                : 'selected';
         host.setButtonState(handles.bladeButton, bladeState);
     }
     if (handles.weaponIconNode) {
-        ctx.drawWeaponStateIcon(handles.weaponIconNode, save.bladeUnlocked ? ctx.currentWeapon : 'blade');
+        const bannerWeapon: WeaponType = !save.bladeUnlocked ? 'blade' : (!hammerUnlocked ? 'hammer' : ctx.currentWeapon);
+        ctx.drawWeaponStateIcon(handles.weaponIconNode, bannerWeapon);
     }
-    for (const wType of ['shotgun', 'blade'] as WeaponType[]) {
-        const bg = handles.weaponCompareBg[wType];
+    for (const wType of ['shotgun', 'blade', 'hammer'] as WeaponType[]) {
+        const btn = handles.weaponCompareButtons[wType];
         const statusLabel = handles.weaponCompareStatus[wType];
-        const equipped = save.equippedWeapon === wType && (wType === 'shotgun' || save.bladeUnlocked);
-        const unlocked = wType === 'shotgun' || save.bladeUnlocked;
-        if (bg) {
-            bg.clear();
-            bg.fillColor = equipped ? new Color(46, 36, 26, 240) : new Color(38, 32, 29, 232);
-            bg.roundRect(-156, -42, 312, 84, 10);
-            bg.fill();
-            bg.strokeColor = equipped ? THEME.HIGHLIGHT_GOLD : (unlocked ? THEME.BORDER_GOLD : new Color(110, 96, 84, 180));
-            bg.lineWidth = equipped ? 3 : 2;
-            bg.roundRect(-156, -42, 312, 84, 10);
-            bg.stroke();
+        const unlocked = wType === 'shotgun' || (wType === 'blade' ? save.bladeUnlocked : hammerUnlocked);
+        const equipped = save.equippedWeapon === wType && unlocked;
+        const unlockCost = wType === 'hammer' ? HAMMER_UNLOCK_COST : BLADE_UNLOCK_COST;
+        if (btn) {
+            const state: ButtonState = equipped
+                ? 'selected'
+                : unlocked
+                    ? 'normal'
+                    : (save.gold >= unlockCost ? 'available' : 'disabled');
+            host.setButtonState(btn, state);
         }
         if (statusLabel) {
             if (equipped) {
                 statusLabel.string = '装备中';
                 statusLabel.color = THEME.ALLY_GREEN;
             } else if (unlocked) {
-                statusLabel.string = '已解锁';
+                statusLabel.string = '点击装备';
                 statusLabel.color = THEME.GOLD_AMBER;
             } else {
-                statusLabel.string = '500金解锁';
-                statusLabel.color = THEME.TEXT_WARM_GRAY;
+                statusLabel.string = `${unlockCost}金`;
+                statusLabel.color = save.gold >= unlockCost ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_GRAY;
             }
         }
     }
