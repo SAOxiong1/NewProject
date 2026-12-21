@@ -1220,7 +1220,14 @@ export class GamePrototype extends Component {
                             const sysInfo = typeof api.getSystemInfoSync === 'function' ? api.getSystemInfoSync() : undefined;
                             const winW = sysInfo?.windowWidth && sysInfo.windowWidth > 0 ? sysInfo.windowWidth : 0;
                             const cssToVis = winW > 0 && vis?.width > 0 ? vis.width / winW : 1.83;
-                            topInset = bottom * cssToVis + 18;
+                            const rawTopInset = bottom * cssToVis + 18;
+                            // 防止部分机型/模拟器返回物理像素或异常值导致 topHudLayout 被顶到屏幕中间
+                            const maxTopInset = 240 * scale;
+                            if (rawTopInset <= maxTopInset * 1.5) {
+                                topInset = Math.min(rawTopInset, maxTopInset);
+                            } else {
+                                console.warn('胶囊按钮 bottom 返回值异常，已回退默认顶部安全边距。', { bottom, winW, cssToVis, rawTopInset });
+                            }
                             break;
                         }
                     } catch (error) {
@@ -1231,7 +1238,7 @@ export class GamePrototype extends Component {
                 // 胶囊按钮与系统安全区取更保守者，防止灵动岛/刘海遮挡顶部 HUD
                 topInset = Math.max(topInset, safeTopInset + 18);
                 const adjustedTopInset = Math.max(18, topInset - extraVerticalSpace);
-                topWidget.top = adjustedTopInset / scale;
+                topWidget.top = Math.min(220, adjustedTopInset / scale);
                 topWidget.updateAlignment();
             }
             if (this.sceneMode === 'menu' && this.menuHandles.titleNode?.isValid && this.topHudLayoutNode?.isValid) {
