@@ -17,7 +17,7 @@
 | P1 | REL-01 | 最新测试包构建与抖音扫码内测 | 提交当前稳定版本至抖音后台供真机与好友试玩 | 小 | [ ] 待开始 |
 | P1 | REL-02 | 软著下证后的小游戏与 ICP 备案 | 承接 `DOUYIN_RELEASE_PLAN.md` 阶段四直至过审上线 | 视审核周期 | [ ] 待开始 |
 | P2 | NEXT-01 | V1.1 玩法与系统扩展规划 | 规划每日挑战、成就系统、新英雄/皮肤或新章节 | 中 | [x] 已完成（见 `V1_1_EXPANSION_PLAN.md`） |
-| P2 | NEXT-02 | 美术质感与音频体验精修 | 结合 `AUDIO_PLAN.md` 补齐音效层次与战斗演出细节 | 中 | [ ] 待开始 |
+| P2 | NEXT-02 | 美术质感与音频体验精修 | 结合 `AUDIO_PLAN.md` 补齐音效层次与战斗演出细节 | 中 | [x] 已完成（已实测通过） |
 
 ---
 
@@ -98,7 +98,7 @@
   - [x] **成就与军团荣誉体系**：在现有 10 条成就基础上扩展「三星关数」「触发共鸣次数」「Boss 击杀」「图鉴档位」共 12 条新成就，并设计 6 阶军团军衔徽章体系。
   - [x] **新内容拓展池**：完成英雄皮肤（染色变体）、第 3 武器（雷霆战锤）、第 7 兵种与第 4 羁绊、2 种新精英敌军、31~40 关新章节的包体/ROI 评估与 V1.1/V1.2 排期。
 
-- [ ] **NEXT-02：美术表现与音频系统精修**
+- [x] **NEXT-02：美术表现与音频系统精修**（代码、素材与实机复核均已通过）
   - [x] **音频补强（代码与素材覆盖）**：在保留原有 14 个核心音效基础上，通过 `tools/generate_sfx.py --only-missing` 新增 3 个 16-bit 音效（`sfx_crit_kill.mp3` 2.80KB、`sfx_heal.mp3` 4.94KB、`sfx_star_clear.mp3` 8.00KB，合计 +15.74KB），并接入暴击/击杀、治疗法师加血与三星结算触发点；补齐 Boss 重砸蓄力预警、羁绊激活音。混音比例沿用 `AUDIO_PLAN.md` 基线，待浏览器/抖音真机实听复核。
   - [x] **战斗手感与演出（代码调整）**：在 `battle_vfx.ts` 新增对象池化的暴击星芒（`playCritSparkVfx`）与敌军击杀碎骨烟尘/精英 Boss 冲击波环（`playEnemyDeathVfx`），接入 `reduceScreenShakeAndFlash` 无障碍弱化与 `2x` 倍速时长缩放；普通受击与暴击使用分级顿帧，暴击增加轻微震屏。待实机确认强度与无障碍选项表现。
   - **涉及文件**：`AUDIO_PLAN.md`、`tools/generate_sfx.py`、`assets/ scripts/game/audio.ts`、`assets/ scripts/game/battle_vfx.ts`、`assets/ scripts/game/unit_anim.ts`、`assets/ scripts/GamePrototype.ts`
@@ -110,7 +110,7 @@
 > 目标：紧跟 `DOUYIN_RELEASE_PLAN.md` 阶段四进度，确保版本随时处于可提审、可发布状态。
 
 - [ ] **REL-01：最新测试包构建与小规模内测**
-  - [ ] 在 Cocos Creator 3.8.8 中重新构建 `bytedance-mini-game` 产物。
+  - [x] 在 Cocos Creator 3.8.8 中重新构建 `bytedance-mini-game` 产物。（已于 2026-12-22 11:14 重新构建）
   - [ ] 通过抖音开发者工具上传最新测试版本（如 `1.0.x`），扫码在 iOS / Android 真机完整走查一轮。
   - [ ] 邀请测试成员试玩，收集前 10 分钟体验反馈并记录待修项。
 

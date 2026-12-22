@@ -334,6 +334,7 @@ export interface ProjectileData {
     visual?: ProjectileVisual;
     age?: number;
     ricochetLeft?: number;
+    pierceLeft?: number;
     hitEnemies?: EnemyData[];
     isShrapnel?: boolean;
     node: Node;

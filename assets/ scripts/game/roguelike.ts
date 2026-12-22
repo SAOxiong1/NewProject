@@ -83,7 +83,7 @@ export function getRoguelikeUpgradeDescription(upgrade: RoguelikeUpgradeType, we
     }
     if (upgrade === 'barracksDiscount') return `所有士兵召唤消耗 -${Math.min(6, t + 1)} 银，最低不低于 5 银。`;
     if (upgrade === 'soldierFrenzy') return `我方所有士兵攻击冷却缩短 ${Math.min(48, 10 + t * 8)}%。`;
-    if (upgrade === 'gateFortitude') return `城门立即回复 ${20 + t * 10} 点耐久；英雄最大生命 +${t * 35}。`;
+    if (upgrade === 'gateFortitude') return `城门立即回复 ${20 + t * 10} 点耐久；英雄最大生命 +35（累计 +${t * 35}）。`;
     if (upgrade === 'archerVolley') return `弓箭兵每次射击齐射 ${Math.min(5, 2 + Math.ceil(t / 2))} 支箭，扇形覆盖！`;
     if (upgrade === 'infantryThorns') return `步兵重盾减伤 ${Math.min(45, 12 + t * 6)}%，反弹 ${25 + t * 12}% 近战伤害。`;
     if (upgrade === 'heroRapidFire') return `英雄普攻有 ${Math.min(65, 15 + t * 10)}% 概率触发极速连发。`;

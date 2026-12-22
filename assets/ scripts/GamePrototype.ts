@@ -438,8 +438,8 @@ export class GamePrototype extends Component {
         infantry: { name: '步兵', cost: 10, hp: 100, damage: 18, range: 48, speed: 68, cooldown: 0.72, color: new Color(76, 152, 108), unlockStage: 0 },
         archer: { name: '弓箭兵', cost: 10, hp: 68, damage: 20, range: 235, speed: 56, cooldown: 1.05, color: new Color(208, 173, 98), unlockStage: 1 },
         spearman: { name: '长枪兵', cost: 15, hp: 132, damage: 32, range: 82, speed: 58, cooldown: 0.92, color: new Color(96, 158, 198), unlockStage: 2 },
-        heavy: { name: '重甲兵', cost: 20, hp: 285, damage: 38, range: 62, speed: 42, cooldown: 1.1, color: new Color(148, 154, 166), unlockStage: 5 },
-        healer: { name: '治疗术师', cost: 40, hp: 92, damage: 0, range: 190, speed: 48, cooldown: 1.65, color: new Color(92, 186, 148), unlockStage: 9 },
+        heavy: { name: '重甲兵', cost: 25, hp: 285, damage: 38, range: 62, speed: 42, cooldown: 1.1, color: new Color(148, 154, 166), unlockStage: 5 },
+        healer: { name: '治疗术师', cost: 35, hp: 92, damage: 0, range: 190, speed: 48, cooldown: 1.65, color: new Color(92, 186, 148), unlockStage: 9 },
         knight: { name: '圆桌骑士', cost: 50, hp: 390, damage: 66, range: 72, speed: 96, cooldown: 1.05, color: new Color(224, 178, 86), unlockStage: 14 }
     };
 
@@ -3313,7 +3313,7 @@ export class GamePrototype extends Component {
             this.save.selectedStage,
             Math.min(30, this.save.maxCompletedStage + 1)
         ));
-        this.weapon = this.save.equippedWeapon === 'blade' && this.save.bladeUnlocked ? 'blade' : 'shotgun';
+        this.weapon = this.resolveValidEquippedWeapon();
         this.initMainMenu();
     }
 
@@ -4392,7 +4392,7 @@ export class GamePrototype extends Component {
             (this.hasDailyBonusAffix('rapidBarracks') ? 2 : 0);
         return Math.max(
             5,
-            this.SOLDIER_CONFIG[type].cost - this.roguelikeUpgradeStacks.barracksDiscount * BATTLE_ECONOMY.soldierDiscountPerStack - affixDiscount
+            this.SOLDIER_CONFIG[type].cost - (this.roguelikeUpgradeStacks.barracksDiscount > 0 ? Math.min(6, this.roguelikeUpgradeStacks.barracksDiscount + 1) : 0) - affixDiscount
         );
     }
 
@@ -4567,25 +4567,31 @@ export class GamePrototype extends Component {
         );
         this.roguelikeUpgradeStacks[upgrade]++;
         if (upgrade === 'heroPower') {
-            this.roguelikeShotgunPelletBonus = this.roguelikeUpgradeStacks.heroPower * 2;
+            this.roguelikeShotgunPelletBonus = Math.min(6, this.roguelikeUpgradeStacks.heroPower + 1);
             this.roguelikeBladeRangeStacks = this.roguelikeUpgradeStacks.heroPower;
         } else if (upgrade === 'barracksDiscount') {
             this.refreshCurrencyUI('silver');
         } else if (upgrade === 'soldierFrenzy') {
-            const previousMultiplier = Math.max(
-                0.28,
-                1 - (this.roguelikeUpgradeStacks.soldierFrenzy - 1) * 0.18
-            );
-            const multiplier = Math.max(0.28, 1 - this.roguelikeUpgradeStacks.soldierFrenzy * 0.18);
+            const prevStacks = this.roguelikeUpgradeStacks.soldierFrenzy - 1;
+            const nextStacks = this.roguelikeUpgradeStacks.soldierFrenzy;
+            const previousMultiplier = prevStacks > 0 ? 1 - Math.min(48, 10 + prevStacks * 8) / 100 : 1;
+            const multiplier = nextStacks > 0 ? 1 - Math.min(48, 10 + nextStacks * 8) / 100 : 1;
             for (const soldier of this.soldiers) soldier.attackCd *= multiplier / previousMultiplier;
         } else if (upgrade === 'gateFortitude') {
-            this.gateHp = Math.min(this.gateMaxHp, this.gateHp + 25);
+            const tier = this.roguelikeUpgradeStacks.gateFortitude;
+            const gateHeal = 20 + tier * 10;
+            this.gateHp = Math.min(this.gateMaxHp, this.gateHp + gateHeal);
             this.gateBufferHp = Math.max(this.gateBufferHp, this.gateHp);
-            this.hero.maxHp += 40;
+            this.hero.maxHp += 35;
             this.drawGateBar();
             this.drawHeroHp();
         } else if (upgrade === 'skillMastery' || upgrade === 'skillEcho') {
-            const factor = upgrade === 'skillMastery' ? 0.82 : 0.85;
+            const stacks = this.roguelikeUpgradeStacks[upgrade];
+            const prevStacks = stacks - 1;
+            const calcMult = upgrade === 'skillMastery'
+                ? (s: number) => (s > 0 ? 1 - Math.min(45, 10 + s * 7) / 100 : 1)
+                : (s: number) => (s > 0 ? 1 - Math.min(35, 8 + s * 5) / 100 : 1);
+            const factor = calcMult(stacks) / calcMult(prevStacks);
             for (const skill of Object.keys(this.skillCooldowns) as SkillType[]) {
                 this.skillCooldowns[skill] *= factor;
             }
@@ -4828,7 +4834,7 @@ export class GamePrototype extends Component {
         const weaponCastStyle: AttackAnimStyle = this.weapon === 'blade' ? 'blade' : 'shotgun';
         const skillDamage = (damage: number) =>
             damage * (1 + this.save.skillPowerLevel * 0.16) *
-            (1 + this.roguelikeUpgradeStacks.skillMastery * 0.2);
+            (1 + this.roguelikeUpgradeStacks.skillMastery * 0.12);
         if (skill === 'shotgunBlast') {
             this.triggerUnitAttack(this.hero.anim, 'shotgun', 0.28, direction);
             for (let i = -2; i <= 2; i++) {
@@ -4933,7 +4939,7 @@ export class GamePrototype extends Component {
             const pool: SoldierType[] = ['infantry', 'archer', 'spearman', 'heavy'];
             for (let i = 0; i < summonCount; i++) {
                 const pick = pool[Math.floor(Math.random() * pool.length)];
-                this.spawnSoldier(pick, false);
+                this.summon(pick, true, true);
             }
             this.duckBgm(0.8);
             this.playSfx('sfx_heal', { fallback: () => this.sound.playUpgrade() });
@@ -4974,7 +4980,7 @@ export class GamePrototype extends Component {
 
         const echoStacks = this.roguelikeUpgradeStacks.skillEcho;
         if (echoStacks > 0) {
-            this.gateHp = Math.min(this.gateMaxHp, this.gateHp + 8 * echoStacks);
+            this.gateHp = Math.min(this.gateMaxHp, this.gateHp + (6 + echoStacks * 4));
             this.drawGateBar();
             const freePool: SoldierType[] = this.isSoldierUnlocked('archer')
                 ? ['infantry', 'archer']
@@ -5080,8 +5086,10 @@ export class GamePrototype extends Component {
     }
 
     private getSkillCooldown(skill: SkillType): number {
-        const masteryMult = Math.pow(0.82, this.roguelikeUpgradeStacks.skillMastery);
-        const echoMult = Math.pow(0.85, this.roguelikeUpgradeStacks.skillEcho);
+        const masteryStacks = this.roguelikeUpgradeStacks.skillMastery;
+        const echoStacks = this.roguelikeUpgradeStacks.skillEcho;
+        const masteryMult = masteryStacks > 0 ? 1 - Math.min(45, 10 + masteryStacks * 7) / 100 : 1;
+        const echoMult = echoStacks > 0 ? 1 - Math.min(35, 8 + echoStacks * 5) / 100 : 1;
         const affixMult = this.hasEndlessAffix('arcaneSurge') ? 0.75 : 1;
         const dailyMult = this.hasDailyBonusAffix('gateSiege') ? 0.7 : 1;
         return this.SKILL_COOLDOWNS[skill] * masteryMult * echoMult * affixMult * dailyMult;
@@ -5385,7 +5393,8 @@ export class GamePrototype extends Component {
             const isThreeStar = gatePct >= 90;
             const prevBestToday = this.save.dailyChallengeBestDate === today ? (this.save.dailyChallengeBestGatePct ?? -1) : -1;
             const firstThreeStarToday = isThreeStar && prevBestToday < 90;
-            const baseReward = isFirstToday ? DAILY_CHALLENGE_REWARD_GOLD : 50;
+            const stageBonusGold = Math.max(0, (this.save.maxCompletedStage - 5) * 8);
+            const baseReward = isFirstToday ? DAILY_CHALLENGE_REWARD_GOLD + stageBonusGold : 50 + Math.round(stageBonusGold * 0.4);
             const threeStarBonus = firstThreeStarToday ? DAILY_CHALLENGE_THREE_STAR_BONUS : 0;
             const reward = baseReward + threeStarBonus;
             this.stageClearReward = reward;
@@ -5888,13 +5897,13 @@ export class GamePrototype extends Component {
                         this.playSfx('sfx_punch', { key: 'hero_punch', cooldown: 0.08, volume: 0.85, worldX: this.hero.x });
                         this.damageEnemy(target, this.getHeroDamage(25 + hero.level * 6));
                         this.applyHeroKnockback(target, this.HERO_PUNCH_KNOCKBACK);
-                        hero.attackCd = 0.24 * this.getHeroRapidFireCdFactor();
+                        hero.attackCd = Math.max(0.14, 0.36 * this.getHeroRapidFireCdFactor());
                         this.drawPunchEffect(target);
                     } else if (distance <= 340) {
                         this.triggerUnitAttack(hero.anim, 'shotgun', 0.24, atkDir);
                         this.fireShotgun(target.x, distance);
                         this.drawMuzzleFlash(hero.x + atkDir * 24, this.LANE_Y + 2, atkDir, THEME.HIGHLIGHT_GOLD);
-                        hero.attackCd = 0.85 * this.getHeroRapidFireCdFactor();
+                        hero.attackCd = Math.max(0.14, 0.85 * this.getHeroRapidFireCdFactor());
                     }
                 }
             } else if (this.weapon === 'hammer') {
@@ -5981,7 +5990,11 @@ export class GamePrototype extends Component {
             0,
             this.getHeroDamage(28 + this.hero.level * 5),
             true,
-            2.2
+            2.2,
+            0,
+            'enemy',
+            'firewave',
+            2
         );
         this.playSfx('sfx_skill_fire', { key: 'hero_blade_wave', cooldown: 0.08, volume: 0.85, worldX: this.hero.x, fallback: () => this.sound.playHeroVolley() });
     }
@@ -6007,7 +6020,7 @@ export class GamePrototype extends Component {
             }
         }
         this.drawBladeArc(direction, reaches[hero.combo], hero.combo);
-        hero.attackCd = (hero.combo === 2 ? 0.58 : 0.4) * this.getHeroRapidFireCdFactor();
+        hero.attackCd = Math.max(0.14, (hero.combo === 2 ? 0.58 : 0.4) * this.getHeroRapidFireCdFactor());
     }
 
     private fireHammerSlam(target: EnemyData) {
@@ -6036,7 +6049,7 @@ export class GamePrototype extends Component {
         }
         this.drawHammerShockwave(direction, reaches[hero.combo], hero.combo);
         if (isHeavy) this.triggerScreenShake(0.48);
-        hero.attackCd = (isHeavy ? 0.68 : 0.52) * this.getHeroRapidFireCdFactor();
+        hero.attackCd = Math.max(0.14, (isHeavy ? 0.68 : 0.52) * this.getHeroRapidFireCdFactor());
     }
 
     private fireThunderBolt(target: EnemyData) {
@@ -6179,8 +6192,8 @@ export class GamePrototype extends Component {
         const crusadeFactor = this.heroCrusadeBuffTimer > 0 ? 1 / 1.25 : 1;
         const stacks = this.roguelikeUpgradeStacks.heroRapidFire;
         if (stacks <= 0) return inspireFactor * crusadeFactor;
-        const chance = Math.min(0.75, 0.35 + (stacks - 1) * 0.2);
-        return (Math.random() < chance ? 0.32 : 1) * inspireFactor * crusadeFactor;
+        const chance = Math.min(0.65, (15 + stacks * 10) / 100);
+        return Math.max(0.28, (Math.random() < chance ? 0.4 : 1) * inspireFactor * crusadeFactor);
     }
 
     private getHeroDamage(baseDamage: number): number {
@@ -6325,7 +6338,8 @@ export class GamePrototype extends Component {
             if (soldier.crusadeBuffTimer && soldier.crusadeBuffTimer > 0) {
                 soldier.crusadeBuffTimer = Math.max(0, soldier.crusadeBuffTimer - dt);
             }
-            const cooldownMultiplier = Math.max(0.28, 1 - this.roguelikeUpgradeStacks.soldierFrenzy * 0.18);
+            const frenzyStacks = this.roguelikeUpgradeStacks.soldierFrenzy;
+            const cooldownMultiplier = frenzyStacks > 0 ? 1 - Math.min(48, 10 + frenzyStacks * 8) / 100 : 1;
             const y = this.LANE_Y + soldier.yOffset;
             if (soldier.type === 'healer') {
                 this.setUnitMoving(soldier.anim, false, 1, 1);
@@ -6365,7 +6379,7 @@ export class GamePrototype extends Component {
                 const critMult = this.activeSynergies.has('archerNetwork') && Math.random() < 0.2 ? 1.6 : 1;
                 const volleyStacks = this.roguelikeUpgradeStacks.archerVolley;
                 if (volleyStacks > 0) {
-                    const arrowCount = Math.min(5, 2 + volleyStacks);
+                    const arrowCount = Math.min(5, 2 + Math.ceil(volleyStacks / 2));
                     const arrowDamage = Math.round(soldierDamage * 0.72 * critMult);
                     const center = (arrowCount - 1) / 2;
                     for (let i = 0; i < arrowCount; i++) {
@@ -6385,7 +6399,7 @@ export class GamePrototype extends Component {
                 for (let j = this.enemies.length - 1; j >= 0; j--) {
                     const enemy = this.enemies[j];
                     if (enemy.x >= target.x - 20 && enemy.x <= target.x + pierceReach) {
-                        this.damageEnemy(enemy, soldierDamage * spearMult * (enemy.elite ? 1.35 : 1), true);
+                        this.damageEnemy(enemy, soldierDamage * spearMult * (enemy.elite ? 1.2 : 1), true);
                     }
                 }
                 this.drawSoldierStrike(soldier, new Color(155, 225, 242));
@@ -6439,8 +6453,8 @@ export class GamePrototype extends Component {
         let healed = false;
         const hasCrusade = this.activeSynergies.has('holyCrusade');
         const legionHealMult = 1 + (this.save.legionLevel ?? 0) * 0.1;
-        const soldierHeal = Math.round(23 * legionHealMult);
-        const heroHeal = Math.round(25 * legionHealMult);
+        const soldierHeal = Math.round(26 * legionHealMult);
+        const heroHeal = Math.round(28 * legionHealMult);
         for (const soldier of this.soldiers) {
             if (soldier.hp < soldier.maxHp && Math.abs(soldier.x - x) <= range) {
                 soldier.hp = Math.min(soldier.maxHp, soldier.hp + soldierHeal);
@@ -6703,7 +6717,8 @@ export class GamePrototype extends Component {
         burn: number,
         heroKnockback = 0,
         targetFaction: 'enemy' | 'ally' = 'enemy',
-        visual: ProjectileVisual = 'default'
+        visual: ProjectileVisual = 'default',
+        pierceLeft = 0
     ) {
         const node = this.acquirePooledNode(this.projectilePool, this.world, 'Projectile', x, y);
         const g = node.getComponent(Graphics) || node.addComponent(Graphics);
@@ -6759,6 +6774,7 @@ export class GamePrototype extends Component {
             x, y, vx, vy, damage, armorPierce, burn, heroKnockback, targetFaction,
             visual, age: 0,
             ricochetLeft: targetFaction === 'enemy' ? this.roguelikeUpgradeStacks.ricochetShot : 0,
+            pierceLeft,
             hitEnemies: [],
             node
         });
@@ -6792,6 +6808,13 @@ export class GamePrototype extends Component {
                         target.burnTick = 0.35;
                         this.drawEnemyBar(target);
                     }
+                    if ((shot.pierceLeft ?? 0) > 0) {
+                        if (!shot.hitEnemies) shot.hitEnemies = [];
+                        shot.hitEnemies.push(target);
+                        shot.pierceLeft!--;
+                        shot.damage *= 0.85;
+                        continue;
+                    }
                     if ((shot.ricochetLeft ?? 0) > 0) {
                         if (!shot.hitEnemies) shot.hitEnemies = [];
                         shot.hitEnemies.push(target);
@@ -6811,7 +6834,7 @@ export class GamePrototype extends Component {
                                 }
                             }
                             shot.ricochetLeft!--;
-                            shot.damage *= 0.72;
+                            shot.damage *= (55 + this.roguelikeUpgradeStacks.ricochetShot * 5) / 100;
                             const speed = Math.max(460, Math.hypot(shot.vx, shot.vy));
                             const dx = nextTarget.x - shot.x;
                             const dy = (this.LANE_Y + nextTarget.yOffset) - shot.y;
@@ -6913,12 +6936,14 @@ export class GamePrototype extends Component {
         const thornsStacks = this.roguelikeUpgradeStacks.infantryThorns;
         const gateThornsStacks = this.roguelikeUpgradeStacks.gateThorns;
         if (soldier.type === 'infantry' && thornsStacks > 0) {
-            const reduction = Math.min(0.45, 0.2 + (thornsStacks - 1) * 0.12);
+            const reduction = Math.min(0.45, (12 + thornsStacks * 6) / 100);
             finalAmount = Math.max(1, Math.round(finalAmount * (1 - reduction)));
         }
-        const totalReflectRatio =
-            (soldier.type === 'infantry' && thornsStacks > 0 ? 0.45 + (thornsStacks - 1) * 0.2 : 0) +
-            gateThornsStacks * 0.25;
+        const totalReflectRatio = Math.min(
+            1.2,
+            (soldier.type === 'infantry' && thornsStacks > 0 ? (25 + thornsStacks * 12) / 100 : 0) +
+            gateThornsStacks * 0.1
+        );
         if (totalReflectRatio > 0 && meleeAttacker && meleeAttacker.hp > 0 && this.enemies.includes(meleeAttacker)) {
             const reflectDamage = Math.max(2, Math.round(amount * totalReflectRatio));
             this.damageEnemy(meleeAttacker, reflectDamage, true);
@@ -7297,7 +7322,7 @@ export class GamePrototype extends Component {
                 this.playSfx('sfx_gate_hit', { cooldown: 0.16, volume: 1.0, fallback: () => this.sound.playWallHit() });
                 const gateThorns = this.roguelikeUpgradeStacks.gateThorns;
                 if (gateThorns > 0 && !enemy.boss) {
-                    const reflectDmg = Math.max(8, Math.round(enemy.gateDamage * (0.6 + (gateThorns - 1) * 0.4)));
+                    const reflectDmg = Math.max(8, Math.round(enemy.gateDamage * ((35 + gateThorns * 20) / 100)));
                     enemy.x = Math.min(ENEMY_SPAWN_X, enemy.x + 56);
                     enemy.node.setPosition(enemy.x, this.LANE_Y + enemy.yOffset);
                     this.damageEnemy(enemy, reflectDmg, true, true);
@@ -8078,7 +8103,7 @@ export class GamePrototype extends Component {
         }
         this.silver -= cost;
         this.gateRepairCount++;
-        const heal = Math.min(25, this.gateMaxHp - this.gateHp);
+        const heal = Math.min(20 + Math.round(this.gateMaxHp * 0.12), this.gateMaxHp - this.gateHp);
         this.gateHp += heal;
         this.gateBufferHp = Math.max(this.gateBufferHp, this.gateHp);
         this.playSfx('sfx_upgrade', { cooldown: 0.08, volume: 0.85, fallback: () => this.sound.playUpgrade() });
