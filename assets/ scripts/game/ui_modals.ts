@@ -9,7 +9,9 @@ import {
     DAILY_WEEK_CHESTS,
     ENDLESS_AFFIXES,
     ENDLESS_UNLOCK_STAGE,
+    HERO_ROSTER,
     HERO_SKINS,
+    SIGN_IN_ITEMS,
     SIGN_IN_REWARDS,
     STAGE_STAR_CHESTS,
     THEME
@@ -18,6 +20,8 @@ import type {
     ButtonState,
     DailyBonusAffixType,
     EndlessAffixType,
+    HeroConfig,
+    HeroId,
     HeroSkinId,
     ModalType,
     SaveData,
@@ -121,8 +125,12 @@ export interface DailyChallengeModalContext {
 export interface HeroSkinsModalContext {
     host: ModalHost;
     save: SaveData;
+    activeTab?: 'heroes' | 'skins';
     isSkinUnlocked: (id: HeroSkinId) => boolean;
     onSelectSkin: (id: HeroSkinId) => void;
+    isHeroUnlocked?: (id: HeroId) => boolean;
+    onUnlockOrEquipHero?: (id: HeroId) => void;
+    onSwitchTab?: (tab: 'heroes' | 'skins') => void;
 }
 
 export function createModalOverlay(host: ModalHost, name: string, modalType: ModalType, alpha = 230): Node | null {
@@ -150,18 +158,22 @@ export function openSignInModalView(ctx: SignInModalContext) {
     const signedInToday = save.lastSignInDate === today;
     const hint = host.createLabel(
         panel,
-        signedInToday ? '今日已签到，明天再来领取奖励' : `七日签到进度 ${save.signInDays}/7`,
+        signedInToday
+            ? `今日已签到 · 当前体力 ${save.stamina ?? 100}/100 · 体力药×${save.staminaPotions ?? 0}`
+            : `七日签到进度 ${save.signInDays}/7 · 银券×${save.doubleSilverTickets ?? 0} 重抽券×${save.freeRerollTickets ?? 0}`,
         0,
         276,
-        17,
+        15,
         THEME.TEXT_WARM_WHITE
     );
-    hint.node.getComponent(UITransform)!.setContentSize(420, 34);
+    hint.node.getComponent(UITransform)!.setContentSize(540, 34);
 
-    SIGN_IN_REWARDS.forEach((reward, index) => {
+    SIGN_IN_ITEMS.forEach((item, index) => {
         const row = host.createPanel(panel, `SignInDay_${index + 1}`, 0, 218 - index * 60, 560, 52, true, false);
-        const dayLabel = host.createLabel(row, `第 ${index + 1} 天    +${reward} 金币`, -82, 0, 18, THEME.TEXT_WARM_WHITE);
-        dayLabel.node.getComponent(UITransform)!.setContentSize(350, 34);
+        const dayLabel = host.createLabel(row, `第 ${index + 1} 天    ${item.label}`, -68, 0, 16, THEME.TEXT_WARM_WHITE);
+        dayLabel.node.getComponent(UITransform)!.setContentSize(390, 34);
+        dayLabel.enableWrapText = false;
+        dayLabel.overflow = Label.Overflow.SHRINK;
         const status = index < save.signInDays
             ? '已领取'
             : index === save.signInDays && !signedInToday && save.signInDays < SIGN_IN_REWARDS.length
@@ -571,15 +583,181 @@ export function openDailyChallengeModalView(ctx: DailyChallengeModalContext) {
 
 export function openHeroSkinsModalView(ctx: HeroSkinsModalContext) {
     const { host, save } = ctx;
+    const activeTab = ctx.activeTab ?? 'heroes';
     const overlay = createModalOverlay(host, 'HeroSkinsOverlay', 'heroSkins', 230);
     if (!overlay) return;
 
-    const panel = host.createPanel(overlay, 'HeroSkinsPanel', 0, 0, 620, 840, true, true);
-    host.createLabel(panel, '英雄外观 · 皮肤衣柜', 0, 362, 28, THEME.HIGHLIGHT_GOLD);
-    const close = host.createStyledButton(panel, 'HeroSkinsClose', 260, 364, 78, 68, () => host.closeModal(), THEME.ENEMY_RED);
+    const panel = host.createPanel(overlay, 'HeroSkinsPanel', 0, 0, 650, 960, true, true);
+    host.createLabel(panel, '英雄殿堂 · 外观', 0, 424, 28, THEME.HIGHLIGHT_GOLD);
+    const close = host.createStyledButton(panel, 'HeroSkinsClose', 268, 426, 78, 64, () => host.closeModal(), THEME.ENEMY_RED);
     host.createLabel(close.node, '关闭', 0, 0, 15, THEME.TEXT_WARM_WHITE);
 
-    const hint = host.createLabel(panel, '纯染色与光效变体 · 切换后主界面与战斗内同步生效', 0, 308, 14, THEME.TEXT_WARM_GRAY);
+    // 顶部页签：英雄 / 皮肤
+    const heroTabBtn = host.createStyledButton(
+        panel,
+        'HeroTabHeroes',
+        -128,
+        366,
+        220,
+        50,
+        () => ctx.onSwitchTab?.('heroes'),
+        activeTab === 'heroes' ? THEME.GOLD_AMBER : THEME.SILVER_BLUE
+    );
+    host.setButtonState(heroTabBtn, activeTab === 'heroes' ? 'selected' : 'normal');
+    host.createLabel(heroTabBtn.node, '英雄角色 (5)', 0, 0, 16, activeTab === 'heroes' ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_WHITE);
+
+    const skinTabBtn = host.createStyledButton(
+        panel,
+        'HeroTabSkins',
+        128,
+        366,
+        220,
+        50,
+        () => ctx.onSwitchTab?.('skins'),
+        activeTab === 'skins' ? THEME.GOLD_AMBER : THEME.SILVER_BLUE
+    );
+    host.setButtonState(skinTabBtn, activeTab === 'skins' ? 'selected' : 'normal');
+    host.createLabel(skinTabBtn.node, '皮肤衣柜 (4)', 0, 0, 16, activeTab === 'skins' ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_WHITE);
+
+    if (activeTab === 'heroes') {
+        const equippedHero: HeroId = save.equippedHero ?? 'knight';
+        const shardsWarlord = save.heroShards?.warlord ?? 0;
+        const adsWatched = save.totalAdsWatched ?? 0;
+        const hint = host.createLabel(
+            panel,
+            `金币 ${save.gold} · 签到 ${save.signInDays}/7 · 督军碎片 ${shardsWarlord}/30 · 广告 ${adsWatched}/10`,
+            0,
+            320,
+            13,
+            THEME.TEXT_WARM_GRAY
+        );
+        hint.node.getComponent(UITransform)!.setContentSize(590, 24);
+
+        HERO_ROSTER.forEach((hero: HeroConfig, idx: number) => {
+            const y = 236 - idx * 140;
+            const unlocked = ctx.isHeroUnlocked ? ctx.isHeroUnlocked(hero.id) : hero.id === 'knight';
+            const equipped = equippedHero === hero.id;
+            const card = host.createPanel(panel, `HeroCard_${hero.id}`, 0, y, 596, 128, false, equipped);
+
+            // 英雄轮廓与专属色彩徽章
+            const badge = host.createNode(card, 'HeroBadge', -232, 0);
+            const bg = badge.addComponent(Graphics);
+            bg.fillColor = new Color(hero.color.r, hero.color.g, hero.color.b, 55);
+            bg.circle(0, 0, 40);
+            bg.fill();
+            bg.strokeColor = hero.accentColor;
+            bg.lineWidth = equipped ? 3.5 : 2;
+            bg.circle(0, 0, 38);
+            bg.stroke();
+            bg.fillColor = hero.color;
+            bg.roundRect(-10, -10, 20, 22, 5);
+            bg.fill();
+            bg.circle(0, 16, 10);
+            bg.fill();
+            bg.fillColor = THEME.OUTLINE_DARK;
+            bg.rect(-6, 14, 12, 3);
+            bg.fill();
+            bg.strokeColor = hero.accentColor;
+            bg.lineWidth = 3;
+            bg.moveTo(14, -12);
+            bg.lineTo(22, 18);
+            bg.stroke();
+
+            const nameLbl = host.createLabel(
+                card,
+                `${hero.name} · ${hero.role}`,
+                -172,
+                36,
+                18,
+                unlocked ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_GRAY
+            );
+            nameLbl.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+            nameLbl.node.getComponent(UITransform)!.setContentSize(310, 26);
+            nameLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+
+            const wpLbl = host.createLabel(
+                card,
+                `武器：${hero.weaponName} ｜ 技能：${hero.skillName}`,
+                -172,
+                8,
+                13,
+                THEME.TEXT_WARM_WHITE
+            );
+            wpLbl.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+            wpLbl.node.getComponent(UITransform)!.setContentSize(320, 22);
+            wpLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+
+            const statLbl = host.createLabel(
+                card,
+                `生命${Math.round(hero.hpMult * 100)}% · 攻击${Math.round(hero.atkMult * 100)}% · 移速${Math.round(hero.speedMult * 100)}%`,
+                -172,
+                -16,
+                12,
+                THEME.SILVER_BLUE
+            );
+            statLbl.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+            statLbl.node.getComponent(UITransform)!.setContentSize(320, 20);
+            statLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+
+            let statusText = hero.unlockDesc;
+            let btnText = '未解锁';
+            let canAction = false;
+            if (equipped) {
+                statusText = '出战中';
+                btnText = '使用中';
+            } else if (unlocked) {
+                statusText = '已解锁';
+                btnText = '出战';
+                canAction = true;
+            } else if (hero.unlockType === 'gold') {
+                canAction = save.gold >= hero.unlockTarget;
+                btnText = `${hero.unlockTarget}金`;
+            } else if (hero.unlockType === 'shards') {
+                canAction = shardsWarlord >= hero.unlockTarget;
+                statusText = `碎片 ${shardsWarlord}/${hero.unlockTarget}（精英/Boss掉落）`;
+                btnText = canAction ? '合成' : `${shardsWarlord}/${hero.unlockTarget}`;
+            } else if (hero.unlockType === 'signIn') {
+                statusText = `签到 ${save.signInDays}/${hero.unlockTarget} 天解锁`;
+                btnText = `${save.signInDays}/${hero.unlockTarget}天`;
+            } else if (hero.unlockType === 'ads') {
+                statusText = `广告 ${adsWatched}/${hero.unlockTarget} 条解锁`;
+                btnText = `${adsWatched}/${hero.unlockTarget}条`;
+            }
+
+            const unlockLbl = host.createLabel(
+                card,
+                statusText,
+                -172,
+                -38,
+                12,
+                unlocked ? THEME.ALLY_GREEN : canAction ? THEME.HIGHLIGHT_GOLD : THEME.GOLD_AMBER
+            );
+            unlockLbl.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+            unlockLbl.node.getComponent(UITransform)!.setContentSize(320, 20);
+            unlockLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+
+            const actionBtn = host.createStyledButton(
+                card,
+                `HeroAction_${hero.id}`,
+                218,
+                0,
+                128,
+                68,
+                () => {
+                    if (equipped || !canAction) return;
+                    ctx.onUnlockOrEquipHero?.(hero.id);
+                },
+                equipped ? THEME.GOLD_AMBER : canAction ? THEME.ALLY_GREEN : THEME.DISABLED_GRAY
+            );
+            host.setButtonState(actionBtn, equipped ? 'selected' : canAction ? 'available' : 'disabled');
+            host.createLabel(actionBtn.node, btnText, 0, 0, 15, equipped ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_WHITE);
+        });
+
+        host.setLayerRecursively(overlay);
+        return;
+    }
+
+    const hint = host.createLabel(panel, '纯染色与光效变体 · 切换后主界面与战斗内同步生效', 0, 318, 14, THEME.TEXT_WARM_GRAY);
     hint.node.getComponent(UITransform)!.setContentSize(540, 26);
 
     const equippedId: HeroSkinId = save.equippedHeroSkin || 'classic';
@@ -589,26 +767,52 @@ export function openHeroSkinsModalView(ctx: HeroSkinsModalContext) {
         const equipped = equippedId === skin.id;
         const card = host.createPanel(panel, `HeroSkinCard_${skin.id}`, 0, y, 560, 132, false, equipped);
 
-        // 皮肤色板与光环预览徽章
+        // 皮肤外观角色剪影与光环预览徽章（不再只是纯色圆点）
         const swatch = host.createNode(card, 'SkinSwatch', -216, 0);
         const sg = swatch.addComponent(Graphics);
         if (skin.hasAura) {
-            sg.fillColor = new Color(skin.auraColor.r, skin.auraColor.g, skin.auraColor.b, 65);
-            sg.circle(0, 0, 42);
+            sg.fillColor = new Color(skin.auraColor.r, skin.auraColor.g, skin.auraColor.b, 70);
+            sg.circle(0, 0, 44);
             sg.fill();
             sg.strokeColor = skin.auraColor;
             sg.lineWidth = 3;
-            sg.circle(0, 0, 38);
+            sg.circle(0, 0, 40);
             sg.stroke();
         } else {
+            sg.fillColor = new Color(40, 46, 58, 220);
+            sg.circle(0, 0, 38);
+            sg.fill();
             sg.strokeColor = THEME.BORDER_GOLD;
             sg.lineWidth = 2;
-            sg.circle(0, 0, 36);
+            sg.circle(0, 0, 38);
             sg.stroke();
         }
-        sg.fillColor = skin.tint;
-        sg.circle(0, 0, 24);
+        // 骑士披风/躯干
+        sg.fillColor = new Color(Math.max(20, Math.round(skin.tint.r * 0.65)), Math.max(20, Math.round(skin.tint.g * 0.55)), Math.max(20, Math.round(skin.tint.b * 0.6)), 255);
+        sg.moveTo(-14, -22);
+        sg.lineTo(-10, 6);
+        sg.lineTo(10, 6);
+        sg.lineTo(14, -22);
+        sg.close();
         sg.fill();
+        // 胸甲
+        sg.fillColor = skin.tint;
+        sg.roundRect(-10, -8, 20, 20, 5);
+        sg.fill();
+        // 头盔
+        sg.fillColor = skin.tint;
+        sg.circle(0, 17, 10);
+        sg.fill();
+        // 护目面罩
+        sg.fillColor = THEME.OUTLINE_DARK;
+        sg.rect(-6, 15, 12, 3);
+        sg.fill();
+        // 手持剑刃高光
+        sg.strokeColor = skin.hasAura ? skin.auraColor : THEME.TEXT_WARM_WHITE;
+        sg.lineWidth = 3;
+        sg.moveTo(14, -10);
+        sg.lineTo(22, 18);
+        sg.stroke();
 
         const nameLbl = host.createLabel(card, skin.name, -154, 28, 21, unlocked ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_GRAY);
         nameLbl.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);

@@ -1,6 +1,26 @@
 import type { Button, Color, Label, Node, SpriteFrame } from 'cc';
 
 export type WeaponType = 'shotgun' | 'blade' | 'hammer';
+export type HeroId = 'knight' | 'paladin' | 'ranger' | 'warlord' | 'mage';
+export type HeroUnlockType = 'default' | 'gold' | 'signIn' | 'shards' | 'ads';
+
+export interface HeroConfig {
+    id: HeroId;
+    name: string;
+    role: string;
+    weaponName: string;
+    skillName: string;
+    skillDesc: string;
+    unlockType: HeroUnlockType;
+    unlockTarget: number;
+    unlockDesc: string;
+    hpMult: number;
+    atkMult: number;
+    speedMult: number;
+    color: Color;
+    accentColor: Color;
+}
+
 export type HeroSkinId = 'classic' | 'paladin' | 'shadow' | 'inferno';
 
 export interface HeroSkinConfig {
@@ -12,7 +32,7 @@ export interface HeroSkinConfig {
     auraColor: Color;
     hasAura: boolean;
 }
-export type SkillType = 'shotgunBlast' | 'arrowRain' | 'iceRing' | 'kingHorn' | 'firewave' | 'inferno';
+export type SkillType = 'shotgunBlast' | 'arrowRain' | 'iceRing' | 'kingHorn' | 'firewave' | 'inferno' | 'randomSummon';
 export type ProjectileVisual = 'default' | 'shotgunBlast' | 'firewave';
 export type SoldierType = 'infantry' | 'archer' | 'spearman' | 'heavy' | 'healer' | 'knight';
 export type SoldierSynergyId = 'shieldSpear' | 'holyCrusade' | 'archerNetwork';
@@ -351,6 +371,10 @@ export interface SaveData {
     bladeUnlocked: boolean;
     hammerUnlocked?: boolean;
     equippedWeapon: WeaponType;
+    equippedHero?: HeroId;
+    unlockedHeroes?: HeroId[];
+    heroShards?: Partial<Record<HeroId, number>>;
+    totalAdsWatched?: number;
     equippedHeroSkin?: HeroSkinId;
     healthLevel: number;
     attackLevel: number;
@@ -374,6 +398,13 @@ export interface SaveData {
     honorPoints: number;
     totalResonances: number;
     totalBossKills: number;
+    stamina?: number;
+    staminaUpdatedAt?: number;
+    dailyAdStaminaDate?: string;
+    dailyAdStaminaCount?: number;
+    staminaPotions?: number;
+    doubleSilverTickets?: number;
+    freeRerollTickets?: number;
     achievementClaimed: string[];
     tutorialDone?: boolean;
     stageStars?: Record<number, number>;

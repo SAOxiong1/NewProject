@@ -1,8 +1,8 @@
 import { sys } from 'cc';
-import { DAILY_AD_GOLD_LIMIT, DAILY_TASKS, ENEMY_TYPES } from './config';
-import type { EnemyType, HeroSkinId, SaveData, SkillType } from './types';
+import { DAILY_AD_GOLD_LIMIT, DAILY_TASKS, ENEMY_TYPES, STAMINA_AD_LIMIT, STAMINA_MAX } from './config';
+import type { EnemyType, HeroId, HeroSkinId, SaveData, SkillType } from './types';
 
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 10;
 
 export const SAVE_MIGRATIONS: Partial<Record<number, (data: Partial<SaveData>) => Partial<SaveData>>> = {
     1: (data) => ({
@@ -84,6 +84,24 @@ export const SAVE_MIGRATIONS: Partial<Record<number, (data: Partial<SaveData>) =
     7: (data) => ({
         ...data,
         hammerUnlocked: data.hammerUnlocked === true
+    }),
+    // v8 → v9：体力系统与签到增益券库存
+    8: (data) => ({
+        ...data,
+        stamina: STAMINA_MAX,
+        staminaUpdatedAt: Date.now(),
+        dailyAdStaminaCount: 0,
+        staminaPotions: 1,
+        doubleSilverTickets: 1,
+        freeRerollTickets: 1
+    }),
+    // v9 → v10：多英雄系统（装备英雄、解锁列表、碎片与累计广告计数）
+    9: (data) => ({
+        ...data,
+        equippedHero: 'knight',
+        unlockedHeroes: ['knight'],
+        heroShards: { warlord: 0 },
+        totalAdsWatched: 0
     })
 };
 
@@ -94,7 +112,7 @@ export function nonNegativeInteger(value: unknown, fallback: number): number {
 
 export function isSkillType(value: unknown): value is SkillType {
     return value === 'shotgunBlast' || value === 'arrowRain' || value === 'iceRing' ||
-        value === 'kingHorn' || value === 'firewave' || value === 'inferno';
+        value === 'kingHorn' || value === 'firewave' || value === 'inferno' || value === 'randomSummon';
 }
 
 export function parseSaveData(raw: string): Partial<SaveData> {
@@ -218,6 +236,24 @@ export function loadSaveIntoTarget(
                 : parsed.equippedWeapon === 'blade' && target.bladeUnlocked
                     ? 'blade'
                     : 'shotgun';
+        const heroId = parsed.equippedHero;
+        const validHeroes: HeroId[] = ['knight', 'paladin', 'ranger', 'warlord', 'mage'];
+        const rawUnlocked = Array.isArray(parsed.unlockedHeroes) ? parsed.unlockedHeroes : [];
+        const unlockedSet = new Set<HeroId>(['knight']);
+        for (const h of rawUnlocked) {
+            if (validHeroes.includes(h as HeroId)) unlockedSet.add(h as HeroId);
+        }
+        target.unlockedHeroes = Array.from(unlockedSet);
+        target.equippedHero = validHeroes.includes(heroId as HeroId) && unlockedSet.has(heroId as HeroId)
+            ? (heroId as HeroId)
+            : 'knight';
+        const rawShards = parsed.heroShards && typeof parsed.heroShards === 'object' && !Array.isArray(parsed.heroShards)
+            ? parsed.heroShards as Record<string, unknown>
+            : {};
+        target.heroShards = {
+            warlord: nonNegativeInteger(rawShards.warlord, 0)
+        };
+        target.totalAdsWatched = nonNegativeInteger(parsed.totalAdsWatched, 0);
         const skin = parsed.equippedHeroSkin;
         target.equippedHeroSkin = (skin === 'paladin' || skin === 'shadow' || skin === 'inferno') ? skin : 'classic';
         target.healthLevel = Math.min(10, nonNegativeInteger(parsed.healthLevel, 0));
@@ -270,6 +306,19 @@ export function loadSaveIntoTarget(
         target.honorPoints = nonNegativeInteger(parsed.honorPoints, 0);
         target.totalResonances = nonNegativeInteger(parsed.totalResonances, 0);
         target.totalBossKills = nonNegativeInteger(parsed.totalBossKills, 0);
+        target.stamina = Math.min(STAMINA_MAX, nonNegativeInteger(parsed.stamina, STAMINA_MAX));
+        target.staminaUpdatedAt =
+            typeof parsed.staminaUpdatedAt === 'number' && Number.isFinite(parsed.staminaUpdatedAt) && parsed.staminaUpdatedAt > 0
+                ? Math.floor(parsed.staminaUpdatedAt)
+                : Date.now();
+        target.dailyAdStaminaDate =
+            typeof parsed.dailyAdStaminaDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.dailyAdStaminaDate)
+                ? parsed.dailyAdStaminaDate
+                : undefined;
+        target.dailyAdStaminaCount = Math.min(STAMINA_AD_LIMIT, nonNegativeInteger(parsed.dailyAdStaminaCount, 0));
+        target.staminaPotions = nonNegativeInteger(parsed.staminaPotions, 1);
+        target.doubleSilverTickets = nonNegativeInteger(parsed.doubleSilverTickets, 1);
+        target.freeRerollTickets = nonNegativeInteger(parsed.freeRerollTickets, 1);
         target.achievementClaimed = Array.isArray(parsed.achievementClaimed)
             ? parsed.achievementClaimed.filter((item): item is string => typeof item === 'string')
             : [];

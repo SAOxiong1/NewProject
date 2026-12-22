@@ -97,7 +97,10 @@ export function computeEnemyScaledStats(input: EnemyScaleInput): EnemyScaledStat
     // The stage 3 tutorial boss should be beatable with the starter roster;
     // later bosses stay durable without turning into a long damage check.
     const bossHpMult = isIntroBoss ? 2.0 : 2.9;
-    const hp = config.hp * stageScale * waveScale * (input.boss ? bossHpMult : input.elite ? 2.8 : 1) * hpAffixMult;
+    // 前 4 关保持平滑入门体验；第 5 关起陡增压力，鼓励玩家刷关攒金币养成或靠第 5 关解锁的「灵魂随机召唤」破关
+    const postIntroWallMult = !input.endlessMode && !input.dailyChallengeMode && input.currentStage >= 5 ? 1.45 : 1;
+    const postIntroAtkMult = !input.endlessMode && !input.dailyChallengeMode && input.currentStage >= 5 ? 1.3 : 1;
+    const hp = config.hp * stageScale * waveScale * postIntroWallMult * (input.boss ? bossHpMult : input.elite ? 2.8 : 1) * hpAffixMult;
 
     const frenzy = input.hasAffix('frenzyEnemies');
     const speedAffixMult = frenzy ? 1.2 : 1;
@@ -126,8 +129,8 @@ export function computeEnemyScaledStats(input: EnemyScaleInput): EnemyScaledStat
 
     const bossGateDmgMult = isIntroBoss ? 1.4 : 1.9;
     const bossAtkDmgMult = isIntroBoss ? 1.35 : 1.8;
-    const gateDamage = Math.ceil(config.gateDamage * (input.boss ? bossGateDmgMult : input.elite ? 1.35 : 1) * difficultyScale);
-    const attackDamage = Math.ceil(config.attackDamage * (input.boss ? bossAtkDmgMult : input.elite ? 1.35 : 1) * difficultyScale);
+    const gateDamage = Math.ceil(config.gateDamage * (input.boss ? bossGateDmgMult : input.elite ? 1.35 : 1) * difficultyScale * postIntroAtkMult);
+    const attackDamage = Math.ceil(config.attackDamage * (input.boss ? bossAtkDmgMult : input.elite ? 1.35 : 1) * difficultyScale * postIntroAtkMult);
     const attackCooldown = config.attackCooldown
         * (input.boss ? 0.78 : input.elite ? 0.9 : 1)
         * (frenzy ? 0.83 : 1);

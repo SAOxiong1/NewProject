@@ -1,6 +1,7 @@
 import { _decorator, Component, Node, Graphics, Color, Label, LabelOutline, Button, UIOpacity, UITransform, Widget, Vec3, EventTouch, Sprite, SpriteFrame, ImageAsset, Texture2D, Tween, tween, Layers, sys, view, AudioClip, AudioSource, assetManager, AssetManager, Mask, BlockInputEvents, game, Game } from 'cc';
 import type {
     WeaponType,
+    HeroId,
     HeroSkinId,
     SkillType,
     ProjectileVisual,
@@ -52,6 +53,7 @@ import {
     DAILY_CHALLENGE_THREE_STAR_BONUS,
     DAILY_WEEK_CHESTS,
     HONOR_RANKS,
+    getHeroConfig,
     getHeroSkinConfig,
     getHonorRank,
     getLocalWeekKey,
@@ -68,6 +70,13 @@ import {
     STAGE_STAR_CHESTS,
     REWARDED_VIDEO_AD_UNIT_ID,
     SIGN_IN_REWARDS,
+    SIGN_IN_ITEMS,
+    STAMINA_MAX,
+    STAMINA_REGEN_SECONDS,
+    STAMINA_COST_STAGE,
+    STAMINA_COST_DAILY,
+    STAMINA_COST_ENDLESS,
+    STAMINA_POTION_VALUE,
     DAILY_TASKS,
     BATTLE_ECONOMY,
     DESIGN_SCREEN_WIDTH,
@@ -395,7 +404,7 @@ export class GamePrototype extends Component {
         infantry: 0, archer: 1, spearman: 2, heavy: 5, healer: 9, knight: 14
     };
     private readonly SKILL_UNLOCK_STAGE: Partial<Record<SkillType, number>> = {
-        shotgunBlast: 0, arrowRain: 2, iceRing: 6, kingHorn: 12
+        shotgunBlast: 0, arrowRain: 2, randomSummon: 5, iceRing: 6, kingHorn: 12
     };
     private readonly SKILL_NAMES: Record<SkillType, string> = {
         shotgunBlast: '散弹轰击',
@@ -403,7 +412,8 @@ export class GamePrototype extends Component {
         iceRing: '震荡冰环',
         kingHorn: '王者号角',
         firewave: '烈焰斩空波',
-        inferno: '业火焚城'
+        inferno: '业火焚城',
+        randomSummon: '灵魂召唤'
     };
     private readonly SKILL_COOLDOWNS: Record<SkillType, number> = {
         shotgunBlast: 8,
@@ -411,7 +421,8 @@ export class GamePrototype extends Component {
         iceRing: 13,
         kingHorn: 16,
         firewave: 10,
-        inferno: 15
+        inferno: 15,
+        randomSummon: 20
     };
     private readonly SOLDIER_CONFIG: Record<SoldierType, {
         name: string;
@@ -424,12 +435,12 @@ export class GamePrototype extends Component {
         color: Color;
         unlockStage: number;
     }> = {
-        infantry: { name: '步兵', cost: 10, hp: 100, damage: 18, range: 48, speed: 46, cooldown: 0.72, color: new Color(76, 152, 108), unlockStage: 0 },
-        archer: { name: '弓箭兵', cost: 10, hp: 68, damage: 20, range: 235, speed: 22, cooldown: 1.05, color: new Color(208, 173, 98), unlockStage: 1 },
-        spearman: { name: '长枪兵', cost: 15, hp: 132, damage: 32, range: 82, speed: 34, cooldown: 0.92, color: new Color(96, 158, 198), unlockStage: 2 },
-        heavy: { name: '重甲兵', cost: 20, hp: 285, damage: 38, range: 62, speed: 20, cooldown: 1.1, color: new Color(148, 154, 166), unlockStage: 5 },
-        healer: { name: '治疗术师', cost: 40, hp: 92, damage: 0, range: 190, speed: 0, cooldown: 1.65, color: new Color(92, 186, 148), unlockStage: 9 },
-        knight: { name: '圆桌骑士', cost: 50, hp: 390, damage: 66, range: 72, speed: 43, cooldown: 1.05, color: new Color(224, 178, 86), unlockStage: 14 }
+        infantry: { name: '步兵', cost: 10, hp: 100, damage: 18, range: 48, speed: 68, cooldown: 0.72, color: new Color(76, 152, 108), unlockStage: 0 },
+        archer: { name: '弓箭兵', cost: 10, hp: 68, damage: 20, range: 235, speed: 56, cooldown: 1.05, color: new Color(208, 173, 98), unlockStage: 1 },
+        spearman: { name: '长枪兵', cost: 15, hp: 132, damage: 32, range: 82, speed: 58, cooldown: 0.92, color: new Color(96, 158, 198), unlockStage: 2 },
+        heavy: { name: '重甲兵', cost: 20, hp: 285, damage: 38, range: 62, speed: 42, cooldown: 1.1, color: new Color(148, 154, 166), unlockStage: 5 },
+        healer: { name: '治疗术师', cost: 40, hp: 92, damage: 0, range: 190, speed: 48, cooldown: 1.65, color: new Color(92, 186, 148), unlockStage: 9 },
+        knight: { name: '圆桌骑士', cost: 50, hp: 390, damage: 66, range: 72, speed: 96, cooldown: 1.05, color: new Color(224, 178, 86), unlockStage: 14 }
     };
 
     private readonly UNIT_DISPLAY_SCALES: Record<'hero' | 'heroBlade' | SoldierType, number> = {
@@ -568,12 +579,18 @@ export class GamePrototype extends Component {
     private endlessMode = false;
     private currentStage = 1;
     private weapon: WeaponType = 'shotgun';
-    private heroAutoMove = true;
+    private heroAutoMove = false;
+    private heroDeaths = 0;
+    private heroUltCd = 0;
+    private paladinShieldTimer = 0;
+    private heroUltButton: UIButtonHandle | null = null;
+    private heroUltLabel: Label | null = null;
+    private customHeroFrames: Partial<Record<HeroId, SpriteFrame | null>> = {};
     private heroManualOverrideTimer = 0;
     private heroCombatStance: 'melee' | 'ranged' = 'ranged';
     private skillLoadout: [SkillType | null, SkillType | null] = ['shotgunBlast', null];
     private skillCooldowns: Record<SkillType, number> = {
-        shotgunBlast: 0, arrowRain: 0, iceRing: 0, kingHorn: 0, firewave: 0, inferno: 0
+        shotgunBlast: 0, arrowRain: 0, iceRing: 0, kingHorn: 0, firewave: 0, inferno: 0, randomSummon: 0
     };
     private hornTimer = 0;
     private hornAuraPhase = 0;
@@ -628,7 +645,7 @@ export class GamePrototype extends Component {
     private expiredCooldownSet = new Set<SkillType>();
     private cachedSilverTargetLocal = new Vec3();
     private cachedGoldTargetLocal = new Vec3();
-    private static readonly SKILL_KEYS: SkillType[] = ['shotgunBlast', 'arrowRain', 'iceRing', 'kingHorn', 'firewave', 'inferno'];
+    private static readonly SKILL_KEYS: SkillType[] = ['shotgunBlast', 'arrowRain', 'iceRing', 'kingHorn', 'firewave', 'inferno', 'randomSummon'];
     private enemyBarStatuses = new WeakMap<EnemyData, 'burning' | 'slowed' | 'normal'>();
     private bufferedBarDrawStates = new WeakMap<Node, BufferedBarDrawState>();
     private silverDrops: SilverDropData[] = [];
@@ -1474,6 +1491,7 @@ export class GamePrototype extends Component {
             this.isRewardedVideoAdShowing = false;
             if (rewarded) {
                 try {
+                    this.recordAdWatchedForHero();
                     onReward();
                 } catch (e) {
                     console.error('发放广告奖励异常。', e);
@@ -1841,11 +1859,16 @@ export class GamePrototype extends Component {
         this.resultOverlay = null;
         this.activeSkillSlot = 0;
         this.weapon = this.resolveValidEquippedWeapon();
-        this.heroAutoMove = true;
+        this.heroAutoMove = false;
+        this.heroDeaths = 0;
+        this.heroUltCd = 0;
+        this.paladinShieldTimer = 0;
+        this.heroUltButton = null;
+        this.heroUltLabel = null;
         this.heroManualOverrideTimer = 0;
         this.heroCombatStance = 'ranged';
         this.skillLoadout = [this.save.skillLoadout[0], this.save.skillLoadout[1]];
-        this.skillCooldowns = { shotgunBlast: 0, arrowRain: 0, iceRing: 0, kingHorn: 0, firewave: 0, inferno: 0 };
+        this.skillCooldowns = { shotgunBlast: 0, arrowRain: 0, iceRing: 0, kingHorn: 0, firewave: 0, inferno: 0, randomSummon: 0 };
         this.hornTimer = 0;
         this.hornAuraPhase = 0;
         this.uiTimer = 0;
@@ -2153,7 +2176,8 @@ export class GamePrototype extends Component {
         const sprite = spriteNode.addComponent(Sprite);
         sprite.sizeMode = Sprite.SizeMode.CUSTOM;
         this.createNode(body, 'HeroVector').addComponent(Graphics);
-        const baseHp = 180 + this.save.healthLevel * 22;
+        const heroCfg = getHeroConfig(this.save.equippedHero);
+        const baseHp = Math.round((180 + this.save.healthLevel * 22) * heroCfg.hpMult);
         this.hero = {
             x: this.HERO_MIN_X,
             targetX: this.HERO_MIN_X,
@@ -2178,7 +2202,110 @@ export class GamePrototype extends Component {
         this.drawHero();
     }
 
+    private drawHeroImpactRing(x: number, y: number, radius: number, color: Color) {
+        const { node: ring, g } = this.acquirePooledGraphics(this.gfxEffectPool, this.world, 'HeroImpactRing', x, y);
+        g.strokeColor = color;
+        g.lineWidth = 5;
+        g.circle(0, 0, radius);
+        g.stroke();
+        g.fillColor = new Color(color.r, color.g, color.b, 48);
+        g.circle(0, 0, radius * 0.72);
+        g.fill();
+        tween(ring)
+            .to(0.24, { scale: new Vec3(1.25, 1.25, 1) })
+            .call(() => { if (ring.isValid) this.recyclePooledNode(ring, this.gfxEffectPool); })
+            .start();
+    }
+
+    private refreshHeroUltButton() {
+        if (!this.heroUltButton || !this.heroUltLabel) return;
+        const cfg = getHeroConfig(this.save.equippedHero);
+        if (this.heroUltCd > 0) {
+            this.heroUltLabel.string = `${Math.ceil(this.heroUltCd)}s`;
+            this.setButtonState(this.heroUltButton, 'disabled');
+        } else {
+            this.heroUltLabel.string = cfg.skillName;
+            this.setButtonState(this.heroUltButton, 'available');
+        }
+    }
+
+    private castHeroUltimate() {
+        if (this.isGameOver || this.modalOpen || !this.hero || this.hero.reviveTimer > 0) return;
+        const heroId: HeroId = this.save.equippedHero ?? 'knight';
+        if (heroId === 'knight' || this.heroUltCd > 0) return;
+        const dir = this.hero.facingRight ? 1 : -1;
+        this.heroUltCd = 16;
+        this.duckBgm(0.8);
+        if (heroId === 'paladin') {
+            this.paladinShieldTimer = 5;
+            this.gateHp = Math.min(this.gateMaxHp, this.gateHp + 12);
+            this.drawGateBar();
+            this.drawHeroImpactRing(this.hero.x, this.LANE_Y, 120, new Color(255, 224, 120, 240));
+            this.playSfx('sfx_heal', { fallback: () => this.sound.playUpgrade() });
+            this.showMessage('圣盾壁垒！减伤45% · 城门+12耐久', THEME.HIGHLIGHT_GOLD);
+        } else if (heroId === 'ranger') {
+            for (let i = -3; i <= 3; i++) {
+                this.spawnProjectile(
+                    this.hero.x + dir * 24,
+                    this.LANE_Y + i * 8,
+                    dir * 600,
+                    i * 36,
+                    this.getHeroDamage(38 + this.hero.level * 5),
+                    true,
+                    0,
+                    12,
+                    'enemy'
+                );
+            }
+            this.hornTimer = Math.max(this.hornTimer, 5);
+            this.playSfx('sfx_skill_arrow', { fallback: () => this.sound.playHeroVolley() });
+            this.showMessage('箭雨疾风！7连破甲箭 · 全军提速！', THEME.ALLY_GREEN);
+        } else if (heroId === 'warlord') {
+            this.hornTimer = Math.max(this.hornTimer, 6);
+            for (const s of this.soldiers) {
+                if (s.hp > 0) {
+                    s.hp = Math.min(s.maxHp, s.hp + Math.round(s.maxHp * 0.15));
+                    this.drawBufferedBar(s.bar, 36, 6, s.hp, s.bufferHp, s.maxHp, THEME.ALLY_GREEN, THEME.BORDER_GOLD);
+                }
+            }
+            this.drawHeroImpactRing(this.hero.x, this.LANE_Y, 145, new Color(255, 86, 56, 240));
+            this.triggerScreenShake(0.6);
+            this.playSfx('sfx_skill_horn', { fallback: () => this.sound.playHeroVolley() });
+            this.showMessage('战吼督战！全军狂热 · 回血15%！', new Color(255, 128, 72));
+        } else if (heroId === 'mage') {
+            for (const enemy of [...this.enemies]) {
+                this.damageEnemy(enemy, this.getHeroDamage(46 + this.hero.level * 6), true, true);
+                if (this.enemies.includes(enemy)) enemy.slowTimer = Math.max(enemy.slowTimer, 2.5);
+            }
+            for (const s of this.soldiers) {
+                if (s.hp > 0) {
+                    s.hp = Math.min(s.maxHp, s.hp + Math.round(s.maxHp * 0.15));
+                    this.drawBufferedBar(s.bar, 36, 6, s.hp, s.bufferHp, s.maxHp, THEME.ALLY_GREEN, THEME.BORDER_GOLD);
+                }
+            }
+            this.drawHeroImpactRing(this.hero.x, this.LANE_Y, 190, new Color(188, 136, 255, 240));
+            this.playSfx('sfx_skill_ice', { fallback: () => this.sound.playIceHit() });
+            this.showMessage('星辉新星！全屏冻结减速 · 全军回血15%！', new Color(188, 136, 255));
+        }
+        this.refreshHeroUltButton();
+    }
+
     private getHeroFrame(): SpriteFrame | null {
+        const heroId: HeroId = this.save.equippedHero ?? 'knight';
+        if (heroId !== 'knight') {
+            if (this.customHeroFrames[heroId] === undefined) {
+                this.customHeroFrames[heroId] = null;
+                void this.ensureResourcesBundle().then((bundle) => {
+                    bundle?.load(`heroes/${heroId}/spriteFrame`, SpriteFrame, (err, frame) => {
+                        if (!err && frame) {
+                            this.customHeroFrames[heroId] = frame;
+                            if (this.hero?.node?.isValid) this.drawHero();
+                        }
+                    });
+                });
+            }
+            if (this.customHeroFrames[heroId]) return this.customHeroFrames[heroId]!;
+        }
         if (this.weapon === 'blade' || this.weapon === 'hammer') return this.heroFlameSwordSprite || this.heroSprite;
         return this.heroSprite;
     }
@@ -2348,11 +2475,85 @@ export class GamePrototype extends Component {
         return false;
     }
 
-    private openHeroSkinsModal() {
+    private isHeroUnlocked(id: HeroId): boolean {
+        if (id === 'knight') return true;
+        const unlocked = this.save.unlockedHeroes ?? ['knight'];
+        return unlocked.includes(id);
+    }
+
+    private grantHeroUnlock(id: HeroId, reason: string) {
+        if (!this.save.unlockedHeroes) this.save.unlockedHeroes = ['knight'];
+        if (this.save.unlockedHeroes.includes(id)) return;
+        this.save.unlockedHeroes.push(id);
+        this.savePersistentData();
+        this.playSfx('sfx_star_clear', { fallback: () => this.sound.playUpgrade() });
+        this.showMessage(`解锁新英雄【${getHeroConfig(id).name}】！（${reason}）`, THEME.HIGHLIGHT_GOLD);
+    }
+
+    private recordAdWatchedForHero() {
+        const next = (this.save.totalAdsWatched ?? 0) + 1;
+        this.save.totalAdsWatched = next;
+        if (next >= 10 && !this.isHeroUnlocked('mage')) {
+            this.grantHeroUnlock('mage', '累计观看 10 条广告');
+        }
+        this.savePersistentData();
+    }
+
+    private dropHeroShardIfNeeded(enemy: EnemyData) {
+        if (this.isHeroUnlocked('warlord')) return;
+        if (!enemy.boss && !(enemy.elite && Math.random() < 0.25)) return;
+        const gain = enemy.boss ? 2 : 1;
+        if (!this.save.heroShards) this.save.heroShards = { warlord: 0 };
+        const next = (this.save.heroShards.warlord ?? 0) + gain;
+        this.save.heroShards.warlord = next;
+        this.savePersistentData();
+        this.showMessage(`掉落赤焰督军碎片 +${gain}（${Math.min(30, next)}/30）`, THEME.GOLD_AMBER);
+    }
+
+    private unlockOrEquipHero(id: HeroId) {
+        const cfg = getHeroConfig(id);
+        if (!this.isHeroUnlocked(id)) {
+            if (cfg.unlockType === 'gold') {
+                if (this.save.gold < cfg.unlockTarget) {
+                    this.showMessage(`金币不足：需 ${cfg.unlockTarget} 金币`, new Color(255, 139, 91));
+                    return;
+                }
+                this.save.gold -= cfg.unlockTarget;
+                this.grantHeroUnlock(id, `花费 ${cfg.unlockTarget} 金币`);
+            } else if (cfg.unlockType === 'shards') {
+                const cur = this.save.heroShards?.warlord ?? 0;
+                if (cur < cfg.unlockTarget) {
+                    this.showMessage(`碎片不足：当前 ${cur}/${cfg.unlockTarget}`, new Color(255, 139, 91));
+                    return;
+                }
+                if (this.save.heroShards) this.save.heroShards.warlord = Math.max(0, cur - cfg.unlockTarget);
+                this.grantHeroUnlock(id, '碎片合成');
+            } else {
+                this.showMessage(cfg.unlockDesc, new Color(255, 139, 91));
+                return;
+            }
+        }
+        this.save.equippedHero = id;
+        this.savePersistentData();
+        this.playSfx('sfx_coin_collect', { cooldown: 0.08, volume: 0.7, fallback: () => this.sound.playUpgrade() });
+        this.showMessage(`已切换出战英雄：【${cfg.name}】`, THEME.HIGHLIGHT_GOLD);
+        this.closeModal();
+        if (this.sceneMode === 'menu') this.refreshMainMenuUI();
+        this.openHeroSkinsModal('heroes');
+    }
+
+    private openHeroSkinsModal(tab: 'heroes' | 'skins' = 'heroes') {
         openHeroSkinsModalView({
             host: this.getModalHost(),
             save: this.save,
+            activeTab: tab,
             isSkinUnlocked: (id) => this.isHeroSkinUnlocked(id),
+            isHeroUnlocked: (id) => this.isHeroUnlocked(id),
+            onUnlockOrEquipHero: (id) => this.unlockOrEquipHero(id),
+            onSwitchTab: (nextTab) => {
+                this.closeModal();
+                this.openHeroSkinsModal(nextTab);
+            },
             onSelectSkin: (id) => {
                 if (!this.isHeroSkinUnlocked(id)) return;
                 this.save.equippedHeroSkin = id;
@@ -2361,7 +2562,7 @@ export class GamePrototype extends Component {
                 this.showMessage(`已切换皮肤：【${getHeroSkinConfig(id).name}】`, THEME.HIGHLIGHT_GOLD);
                 this.closeModal();
                 if (this.sceneMode === 'menu') this.refreshMainMenuUI();
-                this.openHeroSkinsModal();
+                this.openHeroSkinsModal('skins');
             }
         });
     }
@@ -2434,6 +2635,104 @@ export class GamePrototype extends Component {
                 g.stroke();
             }
         }
+        // 局内独立武器挂件：即使使用精灵帧也清晰展示当前手持武器（散弹枪 / 烈焰大刀 / 雷霆战锤）
+        let weaponBadge = this.hero.body.getChildByName('HeroWeaponBadge');
+        if (!weaponBadge) {
+            weaponBadge = this.createNode(this.hero.body, 'HeroWeaponBadge', 20, 4);
+            weaponBadge.addComponent(Graphics);
+        }
+        const wg = weaponBadge.getComponent(Graphics) || weaponBadge.addComponent(Graphics);
+        wg.clear();
+        const wAlpha = this.hero.reviveTimer > 0 ? 90 : 255;
+        const activeHeroId: HeroId = this.save.equippedHero ?? 'knight';
+        if (activeHeroId === 'paladin') {
+            // 圣盾重锤：金色圣盾 + 银金重锤
+            wg.fillColor = new Color(255, 224, 128, wAlpha);
+            wg.roundRect(2, -10, 12, 22, 4);
+            wg.fill();
+            wg.strokeColor = new Color(180, 225, 255, wAlpha);
+            wg.lineWidth = 2;
+            wg.roundRect(2, -10, 12, 22, 4);
+            wg.stroke();
+        } else if (activeHeroId === 'ranger') {
+            // 疾风长弓：翠绿弧形风弓
+            wg.strokeColor = new Color(110, 232, 160, wAlpha);
+            wg.lineWidth = 3.5;
+            wg.arc(2, 2, 16, -1.1, 1.1, false);
+            wg.stroke();
+            wg.strokeColor = new Color(240, 255, 240, wAlpha);
+            wg.lineWidth = 1.5;
+            wg.moveTo(8, -12);
+            wg.lineTo(8, 16);
+            wg.stroke();
+        } else if (activeHeroId === 'warlord') {
+            // 裂地巨斧：猩红宽刃巨斧
+            wg.strokeColor = new Color(120, 72, 52, wAlpha);
+            wg.lineWidth = 4;
+            wg.moveTo(-4, -12);
+            wg.lineTo(14, 18);
+            wg.stroke();
+            wg.fillColor = new Color(255, 92, 56, wAlpha);
+            wg.moveTo(6, 6);
+            wg.lineTo(22, 16);
+            wg.lineTo(18, -2);
+            wg.close();
+            wg.fill();
+        } else if (activeHeroId === 'mage') {
+            // 星辉法杖：紫蓝晶体法杖
+            wg.strokeColor = new Color(138, 108, 196, wAlpha);
+            wg.lineWidth = 3;
+            wg.moveTo(-2, -14);
+            wg.lineTo(10, 18);
+            wg.stroke();
+            wg.fillColor = new Color(172, 228, 255, wAlpha);
+            wg.circle(11, 20, 6);
+            wg.fill();
+            wg.strokeColor = new Color(188, 136, 255, wAlpha);
+            wg.lineWidth = 2;
+            wg.circle(11, 20, 9);
+            wg.stroke();
+        } else if (this.weapon === 'hammer') {
+            // 雷霆战锤：厚重锤头 + 电蓝核心
+            wg.strokeColor = new Color(110, 82, 56, wAlpha);
+            wg.lineWidth = 4;
+            wg.moveTo(-4, -12);
+            wg.lineTo(10, 14);
+            wg.stroke();
+            wg.fillColor = new Color(92, 138, 178, wAlpha);
+            wg.roundRect(1, 10, 18, 12, 3);
+            wg.fill();
+            wg.strokeColor = new Color(120, 226, 255, wAlpha);
+            wg.lineWidth = 2;
+            wg.roundRect(1, 10, 18, 12, 3);
+            wg.stroke();
+        } else if (this.weapon === 'blade') {
+            // 烈焰大刀：赤金阔刃 + 橙红火锋
+            wg.strokeColor = new Color(255, 118, 42, wAlpha);
+            wg.lineWidth = 6;
+            wg.moveTo(-4, -10);
+            wg.lineTo(16, 24);
+            wg.stroke();
+            wg.strokeColor = new Color(255, 228, 128, wAlpha);
+            wg.lineWidth = 2;
+            wg.moveTo(-2, -8);
+            wg.lineTo(15, 23);
+            wg.stroke();
+        } else {
+            // 散弹枪：深铁枪管 + 暖金护木
+            wg.fillColor = new Color(168, 112, 54, wAlpha);
+            wg.rect(-6, -3, 12, 6);
+            wg.fill();
+            wg.fillColor = new Color(72, 82, 96, wAlpha);
+            wg.rect(2, -2, 18, 5);
+            wg.fill();
+            wg.strokeColor = new Color(235, 200, 128, wAlpha);
+            wg.lineWidth = 1.5;
+            wg.moveTo(16, 0.5);
+            wg.lineTo(22, 0.5);
+            wg.stroke();
+        }
+
         this.drawHeroHp();
     }
 
@@ -2669,6 +2968,33 @@ export class GamePrototype extends Component {
         this.heroAutoMoveLabel.enableWrapText = false;
         this.heroAutoMoveLabel.overflow = Label.Overflow.SHRINK;
         this.refreshHeroAutoMoveToggle();
+
+        // 非初始英雄专属「奥义大招」独立按钮
+        const curHeroCfg = getHeroConfig(this.save.equippedHero);
+        if (curHeroCfg.id !== 'knight') {
+            this.heroUltButton = this.createStyledButton(
+                topHudLayout,
+                'HeroUltButton',
+                192,
+                -86,
+                96,
+                46,
+                () => this.castHeroUltimate(),
+                curHeroCfg.accentColor
+            );
+            this.heroUltLabel = this.createLabel(
+                this.heroUltButton.node,
+                curHeroCfg.skillName,
+                0,
+                0,
+                12,
+                THEME.HIGHLIGHT_GOLD
+            );
+            this.heroUltLabel.node.getComponent(UITransform)!.setContentSize(88, 36);
+            this.heroUltLabel.enableWrapText = false;
+            this.heroUltLabel.overflow = Label.Overflow.SHRINK;
+            this.refreshHeroUltButton();
+        }
 
         this.autoCastSkillButton = this.createStyledButton(
             topHudLayout,
@@ -3361,16 +3687,65 @@ export class GamePrototype extends Component {
         });
     }
 
+    private syncStamina(): number {
+        const now = Date.now();
+        let cur = this.save.stamina ?? STAMINA_MAX;
+        let updatedAt = this.save.staminaUpdatedAt ?? now;
+        if (cur >= STAMINA_MAX) {
+            this.save.stamina = STAMINA_MAX;
+            this.save.staminaUpdatedAt = now;
+            return STAMINA_MAX;
+        }
+        const elapsedSec = Math.floor((now - updatedAt) / 1000);
+        const gained = Math.floor(elapsedSec / STAMINA_REGEN_SECONDS);
+        if (gained > 0) {
+            cur = Math.min(STAMINA_MAX, cur + gained);
+            updatedAt = cur >= STAMINA_MAX ? now : updatedAt + gained * STAMINA_REGEN_SECONDS * 1000;
+            this.save.stamina = cur;
+            this.save.staminaUpdatedAt = updatedAt;
+            this.savePersistentData();
+        }
+        return cur;
+    }
+
+    private tryConsumeStamina(cost: number): boolean {
+        const cur = this.syncStamina();
+        if (cur < cost) {
+            const potions = this.save.staminaPotions ?? 0;
+            if (potions > 0) {
+                this.save.staminaPotions = potions - 1;
+                this.save.stamina = Math.min(STAMINA_MAX, cur + STAMINA_POTION_VALUE);
+                this.save.staminaUpdatedAt = Date.now();
+                this.showMessage(`体力不足，已自动使用 1 瓶体力药（+${STAMINA_POTION_VALUE}）`, THEME.ALLY_GREEN);
+                return this.tryConsumeStamina(cost);
+            }
+            this.showMessage(`体力不足（需 ${cost}，当前 ${cur}/${STAMINA_MAX}），请签到领取或稍后恢复`, new Color(255, 139, 91));
+            return false;
+        }
+        this.save.stamina = cur - cost;
+        if (cur >= STAMINA_MAX) this.save.staminaUpdatedAt = Date.now();
+        this.savePersistentData();
+        if (this.sceneMode === 'menu') this.refreshMainMenuUI();
+        return true;
+    }
+
     private claimSignInReward() {
         const today = this.getLocalDateString();
         if (this.save.lastSignInDate === today || this.save.signInDays >= SIGN_IN_REWARDS.length) return;
-        const reward = SIGN_IN_REWARDS[this.save.signInDays];
-        if (reward === undefined) return;
+        const item = SIGN_IN_ITEMS[this.save.signInDays];
+        if (!item) return;
         this.save.signInDays++;
         this.save.lastSignInDate = today;
-        this.save.gold += reward;
+        this.save.gold += item.gold;
+        if (item.staminaPotions) this.save.staminaPotions = (this.save.staminaPotions ?? 0) + item.staminaPotions;
+        if (item.doubleSilverTickets) this.save.doubleSilverTickets = (this.save.doubleSilverTickets ?? 0) + item.doubleSilverTickets;
+        if (item.freeRerollTickets) this.save.freeRerollTickets = (this.save.freeRerollTickets ?? 0) + item.freeRerollTickets;
         this.playSfx('sfx_coin_collect', { cooldown: 0.06, volume: 0.6 });
         this.savePersistentData();
+        this.showMessage(`签到成功！${item.label}`, THEME.HIGHLIGHT_GOLD);
+        if (this.save.signInDays >= 7 && !this.isHeroUnlocked('ranger')) {
+            this.grantHeroUnlock('ranger', '七日签到达成');
+        }
         this.refreshMainMenuUI();
         this.closeModal();
         this.openSignInModal();
@@ -3809,6 +4184,7 @@ export class GamePrototype extends Component {
 
     private startCampaign(stage: number) {
         if (stage < 1 || stage > 30 || stage > this.save.maxCompletedStage + 1) return;
+        if (!this.tryConsumeStamina(STAMINA_COST_STAGE)) return;
         this.sound.unlock();
         this.closeModal();
         this.currentStage = stage;
@@ -3826,6 +4202,7 @@ export class GamePrototype extends Component {
             this.showMessage(`通关第 ${ENDLESS_UNLOCK_STAGE} 关后解锁无尽守城`, new Color(255, 139, 91));
             return;
         }
+        if (!this.tryConsumeStamina(STAMINA_COST_ENDLESS)) return;
         this.sound.unlock();
         this.closeModal();
         this.currentStage = Math.max(5, Math.min(30, this.save.maxCompletedStage));
@@ -3892,6 +4269,7 @@ export class GamePrototype extends Component {
             this.showMessage(`通关第 ${DAILY_CHALLENGE_UNLOCK_STAGE} 关后解锁每日挑战`, new Color(255, 139, 91));
             return;
         }
+        if (!this.tryConsumeStamina(STAMINA_COST_DAILY)) return;
         this.sound.unlock();
         this.closeModal();
         const { base, bonus } = this.getDailyChallengeAffixPair();
@@ -4532,6 +4910,45 @@ export class GamePrototype extends Component {
             );
             this.playSfx('sfx_skill_fire', { fallback: () => this.sound.playMeteor() });
             this.showMessage('烈焰斩空波！', new Color(255, 137, 63));
+        } else if (skill === 'randomSummon') {
+            this.triggerUnitAttack(this.hero.anim, weaponCastStyle, 0.28, direction);
+            // 1. 在场全员回血 40%
+            this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + Math.round(this.hero.maxHp * 0.4));
+            this.drawHeroHp();
+            for (const soldier of this.soldiers) {
+                if (soldier.hp > 0) {
+                    soldier.hp = Math.min(soldier.maxHp, soldier.hp + Math.round(soldier.maxHp * 0.4));
+                    this.drawBufferedBar(soldier.bar, 36, 6, soldier.hp, soldier.bufferHp, soldier.maxHp, THEME.ALLY_GREEN, THEME.BORDER_GOLD);
+                }
+            }
+            // 2. 高波动随机数量：0只15% / 1-2只35% / 3-4只35% / 5只15%
+            const roll = Math.random();
+            let summonCount = 0;
+            if (roll < 0.15) summonCount = 0;
+            else if (roll < 0.50) summonCount = 1 + Math.floor(Math.random() * 2);
+            else if (roll < 0.85) summonCount = 3 + Math.floor(Math.random() * 2);
+            else summonCount = 5;
+
+            // 3. 仅从 4 种常规兵种随机搭配（不含圆桌骑士与治疗术师）
+            const pool: SoldierType[] = ['infantry', 'archer', 'spearman', 'heavy'];
+            for (let i = 0; i < summonCount; i++) {
+                const pick = pool[Math.floor(Math.random() * pool.length)];
+                this.spawnSoldier(pick, false);
+            }
+            this.duckBgm(0.8);
+            this.playSfx('sfx_heal', { fallback: () => this.sound.playUpgrade() });
+            if (summonCount === 0) {
+                this.showMessage('灵魂召唤：拉完了！（全员回血40%，召唤 0 只）', THEME.ENEMY_RED);
+            } else if (summonCount <= 2) {
+                this.showMessage(`灵魂召唤：一般！（全员回血40%，召唤 ${summonCount} 只）`, THEME.SILVER_BLUE);
+            } else if (summonCount <= 4) {
+                this.playSfx('sfx_skill_horn', { fallback: () => this.sound.playHeroVolley() });
+                this.showMessage(`灵魂召唤：夯爆了！（全员回血40%，召唤 ${summonCount} 只）`, THEME.GOLD_AMBER);
+            } else {
+                this.playSfx('sfx_star_clear', { fallback: () => this.sound.playUpgrade() });
+                this.triggerScreenShake(0.65);
+                this.showMessage('灵魂召唤：天胡开局！（全员回血40%，召唤 5 只！）', THEME.HIGHLIGHT_GOLD);
+            }
         } else {
             this.triggerUnitAttack(this.hero.anim, 'blade', 0.32, direction);
             for (const enemy of [...this.enemies]) {
@@ -4956,7 +5373,7 @@ export class GamePrototype extends Component {
         this.flushPendingCurrencies();
         this.isGameOver = true;
         this.isVictoryResult = true;
-        const isPerfect = this.gateHp >= this.gateMaxHp;
+        const isPerfect = this.gateHp >= this.gateMaxHp && this.heroDeaths === 0;
         if (isPerfect) this.save.perfectClears++;
         this.save.totalClears++;
 
@@ -5013,7 +5430,8 @@ export class GamePrototype extends Component {
 
         const reward = 150 + this.currentStage * 35;
         const hpRatio = this.gateHp / Math.max(1, this.gateMaxHp);
-        const stageStars = hpRatio >= 0.9 ? 3 : hpRatio >= 0.55 ? 2 : 1;
+        const rawStars = hpRatio >= 0.9 ? 3 : hpRatio >= 0.55 ? 2 : 1;
+        const stageStars = Math.max(1, rawStars - Math.min(2, this.heroDeaths));
         if (!this.save.stageStars) this.save.stageStars = {};
         const prevStars = this.save.stageStars[this.currentStage] || 0;
         this.save.stageStars[this.currentStage] = Math.max(prevStars, stageStars);
@@ -5022,9 +5440,9 @@ export class GamePrototype extends Component {
         this.save.gold += reward;
         this.save.maxCompletedStage = Math.max(this.save.maxCompletedStage, this.currentStage);
         this.save.selectedStage = Math.min(30, this.currentStage + 1);
-        // 若第 2 技能槽仍为空，且本次通关新解锁了可用技能，自动帮玩家装入，避免新人空槽打下一关
+        // 若第 2 技能槽仍为空，且本次通关新解锁了可用技能，优先装入灵魂召唤
         if (!this.save.skillLoadout[1]) {
-            const candidateSkills: SkillType[] = ['arrowRain', 'iceRing', 'kingHorn'];
+            const candidateSkills: SkillType[] = ['randomSummon', 'arrowRain', 'iceRing', 'kingHorn'];
             const newlyAvailable = candidateSkills.find(
                 (s) => s !== this.save.skillLoadout[0] && this.isSkillUnlocked(s)
             );
@@ -5048,7 +5466,8 @@ export class GamePrototype extends Component {
         }
         this.setLabelColor(this.resultTitle, THEME.HIGHLIGHT_GOLD);
         const unlocked = this.getUnlockSummary(this.currentStage);
-        this.resultDetail.string = `战役金币 +${reward} · 当前金币 ${this.save.gold}\n${unlocked || `通关进度 ${this.save.maxCompletedStage}/30 · 本关评价 ${stageStars}★`}`;
+        const deathPenaltyNote = this.heroDeaths > 0 ? `（阵亡${this.heroDeaths}次 -${Math.min(2, this.heroDeaths)}★）` : '';
+        this.resultDetail.string = `战役金币 +${reward} · 当前金币 ${this.save.gold}\n${unlocked || `通关进度 ${this.save.maxCompletedStage}/30 · 本关评价 ${stageStars}★${deathPenaltyNote}`}`;
         if (this.resultDoubleRewardLabel) this.resultDoubleRewardLabel.string = `看广告双倍领取 +${reward}`;
         if (this.resultDoubleRewardButton) {
             const showDouble = !this.stageDoubleRewardUsed;
@@ -5370,7 +5789,11 @@ export class GamePrototype extends Component {
 
         const dx = hero.targetX - hero.x;
         this.heroRecallBoostTimer = Math.max(0, this.heroRecallBoostTimer - dt);
-        const heroMoveSpeed = 205 * (this.heroRecallBoostTimer > 0 ? 1.65 : 1);
+        const heroCfg = getHeroConfig(this.save.equippedHero);
+        const heroMoveSpeed = 205 * heroCfg.speedMult * (this.heroRecallBoostTimer > 0 ? 1.65 : 1);
+        this.heroUltCd = Math.max(0, this.heroUltCd - dt);
+        this.paladinShieldTimer = Math.max(0, this.paladinShieldTimer - dt);
+        this.refreshHeroUltButton();
         if (Math.abs(dx) > 1.5) {
             const moveDir = dx > 0 ? 1 : -1;
             hero.x += moveDir * Math.min(Math.abs(dx), heroMoveSpeed * dt);
@@ -5388,7 +5811,75 @@ export class GamePrototype extends Component {
             const distance = Math.abs(target.x - hero.x);
             hero.facingRight = target.x >= hero.x;
             const atkDir = hero.facingRight ? 1 : -1;
-            if (this.weapon === 'shotgun') {
+            const activeHeroId: HeroId = this.save.equippedHero ?? 'knight';
+            if (activeHeroId !== 'knight') {
+                if (hero.attackCd <= 0) {
+                    if (activeHeroId === 'paladin' && distance <= 155) {
+                        this.triggerUnitAttack(hero.anim, 'hammer', 0.28, atkDir);
+                        this.playSfx('sfx_hammer_hit', { fallback: () => this.sound.playHit() });
+                        for (const enemy of [...this.enemies]) {
+                            if (Math.abs(enemy.x - hero.x) <= 155) {
+                                this.damageEnemy(enemy, this.getHeroDamage(30 + hero.level * 5));
+                                this.applyHeroKnockback(enemy, 32);
+                            }
+                        }
+                        if (this.gateHp < this.gateMaxHp) {
+                            this.gateHp = Math.min(this.gateMaxHp, this.gateHp + 1);
+                            this.drawGateBar();
+                        }
+                        this.drawHeroImpactRing(hero.x + atkDir * 42, this.LANE_Y, 68, new Color(255, 224, 120, 235));
+                        hero.attackCd = 0.72 * this.getHeroRapidFireCdFactor();
+                    } else if (activeHeroId === 'ranger' && distance <= 460) {
+                        this.triggerUnitAttack(hero.anim, 'bowShot', 0.2, atkDir);
+                        this.playSfx('sfx_archer_shot', { fallback: () => this.sound.playHeroVolley() });
+                        for (let i = 0; i < 2; i++) {
+                            this.spawnProjectile(
+                                hero.x + atkDir * 22,
+                                this.LANE_Y + (i === 0 ? 5 : -5),
+                                atkDir * 560,
+                                i === 0 ? 18 : -18,
+                                this.getHeroDamage(22 + hero.level * 4),
+                                true,
+                                0,
+                                6,
+                                'enemy'
+                            );
+                        }
+                        hero.attackCd = 0.58 * this.getHeroRapidFireCdFactor();
+                    } else if (activeHeroId === 'warlord' && distance <= 165) {
+                        this.triggerUnitAttack(hero.anim, 'blade', 0.26, atkDir);
+                        this.playSfx('sfx_blade_slash', { fallback: () => this.sound.playHit() });
+                        for (const enemy of [...this.enemies]) {
+                            if (Math.abs(enemy.x - hero.x) <= 165) {
+                                this.damageEnemy(enemy, this.getHeroDamage(36 + hero.level * 6), true, true);
+                                if (this.enemies.includes(enemy)) {
+                                    enemy.burnTimer = Math.max(enemy.burnTimer, 3);
+                                    enemy.burnTick = 0.35;
+                                }
+                            }
+                        }
+                        this.drawHeroImpactRing(hero.x + atkDir * 48, this.LANE_Y, 76, new Color(255, 92, 56, 235));
+                        hero.attackCd = 0.62 * this.getHeroRapidFireCdFactor();
+                    } else if (activeHeroId === 'mage' && distance <= 420) {
+                        this.triggerUnitAttack(hero.anim, 'healerCast', 0.24, atkDir);
+                        this.playSfx('sfx_skill_ice', { fallback: () => this.sound.playIceHit() });
+                        this.spawnProjectile(
+                            hero.x + atkDir * 22,
+                            this.LANE_Y + 4,
+                            atkDir * 430,
+                            0,
+                            this.getHeroDamage(28 + hero.level * 5),
+                            true,
+                            0,
+                            0,
+                            'enemy'
+                        );
+                        target.slowTimer = Math.max(target.slowTimer, 2.0);
+                        this.drawHeroImpactRing(target.x, this.LANE_Y, 36, new Color(172, 136, 255, 220));
+                        hero.attackCd = 0.68 * this.getHeroRapidFireCdFactor();
+                    }
+                }
+            } else if (this.weapon === 'shotgun') {
                 this.heroCombatStance = distance <= 115 ? 'melee' : 'ranged';
                 if (hero.attackCd <= 0) {
                     if (distance <= 115) {
@@ -5694,9 +6185,11 @@ export class GamePrototype extends Component {
 
     private getHeroDamage(baseDamage: number): number {
         const loneWolfDmgMult = this.hasDailyBonusAffix('loneWolf') ? 1.4 : 1;
-        return baseDamage *
-            (1 + this.save.attackLevel * 0.1 + this.save.weaponLevel * 0.07) *
-            (1 + this.roguelikeUpgradeStacks.heroPower * 0.2) *
+        const heroCfg = getHeroConfig(this.save.equippedHero);
+        // 温和下调英雄基础伤害，让小兵重新成为战局主角
+        return baseDamage * 0.78 * heroCfg.atkMult *
+            (1 + this.save.attackLevel * 0.08 + this.save.weaponLevel * 0.06) *
+            (1 + this.roguelikeUpgradeStacks.heroPower * 0.1) *
             loneWolfDmgMult;
     }
 
@@ -6454,15 +6947,17 @@ export class GamePrototype extends Component {
     private damageHero(amount: number) {
         const hero = this.hero;
         if (!hero || hero.reviveTimer > 0 || hero.hp <= 0 || hero.hurtCd > 0) return;
+        const mitigated = this.paladinShieldTimer > 0 ? Math.max(1, Math.round(amount * 0.55)) : amount;
         hero.hurtCd = 0.55;
-        hero.hp = Math.max(0, hero.hp - amount);
-        this.triggerUnitHit(hero.anim, -1, amount >= 25);
+        hero.hp = Math.max(0, hero.hp - mitigated);
+        this.triggerUnitHit(hero.anim, -1, mitigated >= 25);
         this.drawHeroHp();
         if (hero.hp <= 0) {
+            this.heroDeaths++;
             hero.reviveTimer = 5;
             hero.hp = 0;
             this.resetUnitWalkAnim(hero.anim);
-            this.showMessage('英雄倒地，正在复活！', THEME.ENEMY_RED);
+            this.showMessage(`英雄倒地，正在复活！（本关阵亡 ${this.heroDeaths} 次）`, THEME.ENEMY_RED);
             this.drawHero();
         }
     }
@@ -6839,11 +7334,11 @@ export class GamePrototype extends Component {
 
     private damageEnemy(enemy: EnemyData, damage: number, armorPierce = false, isCritOrFlame = false) {
         if (!this.enemies.includes(enemy)) return;
-        const executeStacks = this.roguelikeUpgradeStacks.executeCrit;
-        const critChance = Math.min(0.85, 0.15 + executeStacks * 0.2);
+        const executeStacks = Math.min(5, this.roguelikeUpgradeStacks.executeCrit);
+        const critChance = Math.min(0.55, 0.08 + executeStacks * 0.08);
         const critRoll = !isCritOrFlame && Math.random() < critChance;
         const crit = isCritOrFlame || critRoll;
-        const critMultiplier = executeStacks > 0 ? 1.8 : 1.35;
+        const critMultiplier = executeStacks > 0 ? (1.4 + executeStacks * 0.1) : 1.3;
         const galleryBonusMult = 1 + this.getEnemyMilestoneBonusPct(enemy.type) / 100;
         const rawDamage = (critRoll ? damage * critMultiplier : damage) * galleryBonusMult;
         const damageReduction = armorPierce
@@ -6851,7 +7346,7 @@ export class GamePrototype extends Component {
             : Math.max(enemy.damageReduction, enemy.elite ? 0.32 : 0);
         let finalDamage = Math.max(1, Math.round(rawDamage * (1 - damageReduction)));
         let executed = false;
-        if (executeStacks > 0 && !enemy.boss && enemy.hp > 0 && (enemy.hp - finalDamage) / enemy.maxHp <= 0.30) {
+        if (executeStacks > 0 && !enemy.boss && enemy.hp > 0 && (enemy.hp - finalDamage) / enemy.maxHp <= (0.1 + executeStacks * 0.03)) {
             finalDamage = Math.max(finalDamage, enemy.hp);
             executed = true;
         }
@@ -6863,12 +7358,11 @@ export class GamePrototype extends Component {
         if (enemy.hp <= 0) {
             const extraExecuteSilver = executed ? 1 : 0;
             const extraEliteSilver = enemy.elite && this.hasDailyBonusAffix('eliteParade') ? 15 : 0;
-            const extraEliteGold = enemy.elite && this.hasDailyBonusAffix('eliteParade') ? 5 : 0;
-            this.spawnFlyingCurrency(enemy.x - 10, this.LANE_Y + enemy.yOffset + 26, enemy.reward + extraExecuteSilver + extraEliteSilver, 'silver');
-            this.spawnFlyingCurrency(enemy.x + 10, this.LANE_Y + enemy.yOffset + 26, enemy.goldReward + extraEliteGold, 'gold');
+            this.spawnFlyingCurrency(enemy.x, this.LANE_Y + enemy.yOffset + 26, enemy.reward + extraExecuteSilver + extraEliteSilver, 'silver');
             const deathX = enemy.x;
             const deathY = this.LANE_Y + enemy.yOffset;
             this.playEnemyDeathVfx(deathX, deathY, Boolean(enemy.boss), Boolean(enemy.elite));
+            this.dropHeroShardIfNeeded(enemy);
             if (enemy.bossSmashWarningNode?.isValid) enemy.bossSmashWarningNode.destroy();
             enemy.bossSmashWarningNode = null;
             if (enemy.stunNode?.isValid) enemy.stunNode.destroy();
@@ -7167,6 +7661,7 @@ export class GamePrototype extends Component {
         const sprite = spriteNode?.getComponent(Sprite);
         if (!sprite || !spriteNode.active) return;
 
+        const heroId: HeroId = this.save.equippedHero ?? 'knight';
         let targetFrame: SpriteFrame | null = null;
         if (hero.reviveTimer > 0) {
             hero.animFrameTimer = 0;
@@ -7176,21 +7671,26 @@ export class GamePrototype extends Component {
             hero.animFrameTimer = 0;
             hero.animFrameIndex = 0;
             let frames: SpriteFrame[] = [];
-            if (hero.anim.attackStyle === 'punch') {
-                frames = this.resolveAnimFrames(this.heroPunchFrames, 'hero_punch');
-            } else if (hero.anim.attackStyle === 'shotgun') {
-                frames = this.resolveAnimFrames(this.heroShootFrames, 'hero_shoot');
-            } else if (hero.anim.attackStyle === 'blade') {
-                frames = hero.bladeSlashHorizontal
-                    ? this.resolveAnimFrames(this.heroBladeSlashHFrames, 'hero_blade_slash_h')
-                    : this.resolveAnimFrames(this.heroBladeSlashVFrames, 'hero_blade_slash_v');
-            } else if (hero.anim.attackStyle === 'hammer') {
-                frames = this.resolveAnimFrames(this.heroBladeSlashVFrames, 'hero_blade_slash_v');
-            } else if (hero.anim.attackStyle === 'bladeWave') {
-                const hFrames = this.resolveAnimFrames(this.heroBladeSlashHFrames, 'hero_blade_slash_h');
-                frames = hFrames.length > 0
-                    ? hFrames
-                    : this.resolveAnimFrames(this.heroBladeSlashVFrames, 'hero_blade_slash_v');
+            if (heroId !== 'knight') {
+                frames = this.resolveAnimFrames(undefined, `hero_${heroId}_attack`);
+            }
+            if (frames.length === 0) {
+                if (hero.anim.attackStyle === 'punch') {
+                    frames = this.resolveAnimFrames(this.heroPunchFrames, 'hero_punch');
+                } else if (hero.anim.attackStyle === 'shotgun') {
+                    frames = this.resolveAnimFrames(this.heroShootFrames, 'hero_shoot');
+                } else if (hero.anim.attackStyle === 'blade') {
+                    frames = hero.bladeSlashHorizontal
+                        ? this.resolveAnimFrames(this.heroBladeSlashHFrames, 'hero_blade_slash_h')
+                        : this.resolveAnimFrames(this.heroBladeSlashVFrames, 'hero_blade_slash_v');
+                } else if (hero.anim.attackStyle === 'hammer') {
+                    frames = this.resolveAnimFrames(this.heroBladeSlashVFrames, 'hero_blade_slash_v');
+                } else if (hero.anim.attackStyle === 'bladeWave') {
+                    const hFrames = this.resolveAnimFrames(this.heroBladeSlashHFrames, 'hero_blade_slash_h');
+                    frames = hFrames.length > 0
+                        ? hFrames
+                        : this.resolveAnimFrames(this.heroBladeSlashVFrames, 'hero_blade_slash_v');
+                }
             }
             if (frames.length > 0) {
                 const progress = 1 - hero.anim.attackTimer / Math.max(0.001, hero.anim.attackDuration);
@@ -7200,9 +7700,15 @@ export class GamePrototype extends Component {
                 targetFrame = this.getHeroFrame();
             }
         } else if (hero.anim.isMoving) {
-            const frames = this.weapon === 'blade' || this.weapon === 'hammer'
-                ? this.resolveAnimFrames(this.heroBladeWalkFrames, 'hero_blade_walk')
-                : this.resolveAnimFrames(this.heroWalkFrames, 'hero_walk');
+            let frames: SpriteFrame[] = [];
+            if (heroId !== 'knight') {
+                frames = this.resolveAnimFrames(undefined, `hero_${heroId}_walk`);
+            }
+            if (frames.length === 0) {
+                frames = this.weapon === 'blade' || this.weapon === 'hammer'
+                    ? this.resolveAnimFrames(this.heroBladeWalkFrames, 'hero_blade_walk')
+                    : this.resolveAnimFrames(this.heroWalkFrames, 'hero_walk');
+            }
             if (frames.length > 0) {
                 hero.animFrameTimer += dt;
                 const frameStep = 0.13;

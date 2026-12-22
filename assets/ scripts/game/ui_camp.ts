@@ -125,36 +125,49 @@ export function openCampModalView(ctx: CampModalContext) {
         }
     ];
     for (const spec of weaponSpecs) {
+        const accent = spec.type === 'hammer' ? THEME.SILVER_BLUE : spec.type === 'blade' ? new Color(255, 118, 64) : THEME.GOLD_AMBER;
         const btn = host.createStyledButton(
             panel,
             `WeaponCompare_${spec.type}`,
             spec.x,
             268,
             204,
-            84,
+            92,
             () => ctx.onSelectWeapon(spec.type),
-            spec.type === 'hammer' ? THEME.SILVER_BLUE : THEME.GOLD_AMBER,
+            accent,
             84
         );
         handles.weaponCompareButtons[spec.type] = btn;
 
-        const titleLabel = host.createLabel(btn.node, spec.title, -90, 24, 15, THEME.HIGHLIGHT_GOLD, 2);
+        // 显著的武器图标徽章
+        const iconWrap = host.createNode(btn.node, `WeaponCompareIcon_${spec.type}`, -68, 18);
+        const iconBg = iconWrap.addComponent(Graphics);
+        iconBg.fillColor = new Color(accent.r, accent.g, accent.b, 48);
+        iconBg.circle(0, 0, 22);
+        iconBg.fill();
+        iconBg.strokeColor = accent;
+        iconBg.lineWidth = 2;
+        iconBg.circle(0, 0, 22);
+        iconBg.stroke();
+        ctx.drawWeaponStateIcon(iconWrap, spec.type);
+
+        const titleLabel = host.createLabel(btn.node, spec.title, -36, 26, 16, THEME.HIGHLIGHT_GOLD, 2);
         titleLabel.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
         titleLabel.horizontalAlign = Label.HorizontalAlign.LEFT;
         titleLabel.isBold = true;
 
-        const statusLabel = host.createLabel(btn.node, '', 90, 24, 12, THEME.GOLD_AMBER, 2);
+        const statusLabel = host.createLabel(btn.node, '', 92, 26, 12, THEME.GOLD_AMBER, 2);
         statusLabel.node.getComponent(UITransform)!.setAnchorPoint(1, 0.5);
         statusLabel.horizontalAlign = Label.HorizontalAlign.RIGHT;
         handles.weaponCompareStatus[spec.type] = statusLabel;
 
-        const statsLabel = host.createLabel(btn.node, spec.stats, 0, -2, 13, THEME.TEXT_WARM_WHITE, 1);
-        statsLabel.node.getComponent(UITransform)!.setContentSize(192, 24);
+        const statsLabel = host.createLabel(btn.node, spec.stats, 0, -10, 12, THEME.TEXT_WARM_WHITE, 1);
+        statsLabel.node.getComponent(UITransform)!.setContentSize(192, 22);
         statsLabel.enableWrapText = false;
         statsLabel.overflow = Label.Overflow.SHRINK;
 
-        const traitLabel = host.createLabel(btn.node, spec.trait, 0, -24, 12, THEME.TEXT_WARM_GRAY, 1);
-        traitLabel.node.getComponent(UITransform)!.setContentSize(192, 22);
+        const traitLabel = host.createLabel(btn.node, spec.trait, 0, -30, 12, accent, 1);
+        traitLabel.node.getComponent(UITransform)!.setContentSize(192, 20);
         traitLabel.enableWrapText = false;
         traitLabel.overflow = Label.Overflow.SHRINK;
     }
@@ -198,14 +211,16 @@ export function openCampModalView(ctx: CampModalContext) {
     handles.skillLabels = {};
     handles.skillButtons = {};
     handles.skillIconNodes = {};
-    const skillTypes: SkillType[] = ['shotgunBlast', 'arrowRain', 'iceRing', 'kingHorn', 'firewave', 'inferno'];
+    const skillTypes: SkillType[] = ['shotgunBlast', 'arrowRain', 'iceRing', 'kingHorn', 'firewave', 'inferno', 'randomSummon'];
     skillTypes.forEach((skill, index) => {
-        const x = index % 2 === 0 ? -164 : 164;
-        const y = -176 - Math.floor(index / 2) * 96;
-        const btn = host.createStyledButton(panel, `SkillChoice_${skill}`, x, y, 312, 84, () => ctx.onEquipSkill(skill), THEME.SILVER_BLUE);
-        const icon = host.createNode(btn.node, `CampSkillIcon_${skill}`, -118, 0);
+        const isLastSingle = index === skillTypes.length - 1;
+        const x = isLastSingle ? 0 : (index % 2 === 0 ? -164 : 164);
+        const y = -168 - Math.floor(index / 2) * 76;
+        const width = isLastSingle ? 640 : 312;
+        const btn = host.createStyledButton(panel, `SkillChoice_${skill}`, x, y, width, 68, () => ctx.onEquipSkill(skill), skill === 'randomSummon' ? new Color(188, 132, 255) : THEME.SILVER_BLUE);
+        const icon = host.createNode(btn.node, `CampSkillIcon_${skill}`, isLastSingle ? -276 : -118, 0);
         handles.skillIconNodes[skill] = icon;
-        handles.skillLabels[skill] = host.createLabel(btn.node, '', 24, 0, 14, THEME.TEXT_WARM_WHITE);
+        handles.skillLabels[skill] = host.createLabel(btn.node, '', isLastSingle ? 16 : 24, 0, 14, THEME.TEXT_WARM_WHITE);
         handles.skillButtons[skill] = btn;
     });
 

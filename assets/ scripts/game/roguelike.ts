@@ -41,46 +41,57 @@ export interface RoguelikeOverviewModalContext {
     pushModal: (type: ModalType, overlay: Node) => void;
 }
 
-export function getRoguelikeUpgradeTitle(upgrade: RoguelikeUpgradeType, weapon: WeaponType): string {
-    if (upgrade === 'heroPower') {
-        if (weapon === 'shotgun') return '散弹扩充';
-        if (weapon === 'hammer') return '雷霆增幅';
-        return '刀波增幅';
+const HEX_TIERS = ['I', 'II', 'III', 'IV', 'V'] as const;
+const MAX_HEX_TIER = 5;
+
+export function getRoguelikeUpgradeTitle(upgrade: RoguelikeUpgradeType, weapon: WeaponType, tier?: number): string {
+    const base = (() => {
+        if (upgrade === 'heroPower') {
+            if (weapon === 'shotgun') return '散弹扩充';
+            if (weapon === 'hammer') return '雷霆增幅';
+            return '刀波增幅';
+        }
+        if (upgrade === 'barracksDiscount') return '兵营减费';
+        if (upgrade === 'soldierFrenzy') return '全军狂热';
+        if (upgrade === 'gateFortitude') return '坚固城门';
+        if (upgrade === 'archerVolley') return '弓手齐射';
+        if (upgrade === 'infantryThorns') return '铁盾反伤';
+        if (upgrade === 'heroRapidFire') return '连射秘术';
+        if (upgrade === 'ricochetShot') return '弹射弹幕';
+        if (upgrade === 'gateThorns') return '荆棘城墙';
+        if (upgrade === 'skillEcho') return '奥术回响';
+        if (upgrade === 'executeCrit') return '暴击处决';
+        return '技能精通';
+    })();
+    if (tier !== undefined && tier >= 1) {
+        return `${base} ${HEX_TIERS[Math.min(MAX_HEX_TIER, tier) - 1]}`;
     }
-    if (upgrade === 'barracksDiscount') return '兵营减费';
-    if (upgrade === 'soldierFrenzy') return '全军狂热';
-    if (upgrade === 'gateFortitude') return '坚固城门';
-    if (upgrade === 'archerVolley') return '弓手齐射（质变）';
-    if (upgrade === 'infantryThorns') return '铁盾反伤（质变）';
-    if (upgrade === 'heroRapidFire') return '连射秘术（质变）';
-    if (upgrade === 'ricochetShot') return '弹射弹幕（质变）';
-    if (upgrade === 'gateThorns') return '荆棘城墙（质变）';
-    if (upgrade === 'skillEcho') return '奥术回响（质变）';
-    if (upgrade === 'executeCrit') return '处决暴击（质变）';
-    return '技能精通';
+    return base;
 }
 
-export function getRoguelikeUpgradeDescription(upgrade: RoguelikeUpgradeType, weapon: WeaponType): string {
+export function getRoguelikeUpgradeDescription(upgrade: RoguelikeUpgradeType, weapon: WeaponType, tier = 1): string {
+    const t = Math.max(1, Math.min(MAX_HEX_TIER, tier));
     if (upgrade === 'heroPower') {
+        const pct = t * 10;
         if (weapon === 'shotgun') {
-            return '英雄普攻伤害 +20%；散弹额外发射 2 颗弹片。';
+            return `英雄普攻伤害 +${pct}%；散弹额外发射 ${Math.min(6, t + 1)} 颗弹片。`;
         }
         if (weapon === 'hammer') {
-            return '英雄普攻伤害 +20%；战锤震荡与落雷范围 +20%。';
+            return `英雄普攻伤害 +${pct}%；战锤震荡与落雷范围 +${pct}%。`;
         }
-        return '英雄普攻伤害 +20%；大刀攻击范围 +20%。';
+        return `英雄普攻伤害 +${pct}%；大刀攻击范围 +${pct}%。`;
     }
-    if (upgrade === 'barracksDiscount') return '所有士兵召唤消耗 -2 银，最低不低于 5 银。';
-    if (upgrade === 'soldierFrenzy') return '我方所有士兵攻击冷却缩短 18%。';
-    if (upgrade === 'gateFortitude') return '城门立即回复 25 点耐久；英雄最大生命 +40。';
-    if (upgrade === 'archerVolley') return '弓箭兵每次射击改为齐射 3 支箭，形成扇形火力覆盖！';
-    if (upgrade === 'infantryThorns') return '步兵获得重盾减伤 20%，并反弹 45% 近战伤害！';
-    if (upgrade === 'heroRapidFire') return '英雄普攻有 35%（每层+20%）概率触发极速连发！';
-    if (upgrade === 'ricochetShot') return '我方远程子弹/箭矢命中后弹射附近敌人（每层+1次，72%伤害）。';
-    if (upgrade === 'gateThorns') return '城门受击反弹 60%（每层+40%）伤害并击退；全军反伤 +25%。';
-    if (upgrade === 'skillEcho') return '技能冷却额外 -15%；释放技能回城门 8 耐久并免费召 1 名基础兵。';
-    if (upgrade === 'executeCrit') return '全军暴击率 +20%（1.8倍伤害），斩杀生命低于 30% 的非 Boss 敌人！';
-    return '所有主动技能冷却缩短 18%，技能伤害 +20%。';
+    if (upgrade === 'barracksDiscount') return `所有士兵召唤消耗 -${Math.min(6, t + 1)} 银，最低不低于 5 银。`;
+    if (upgrade === 'soldierFrenzy') return `我方所有士兵攻击冷却缩短 ${Math.min(48, 10 + t * 8)}%。`;
+    if (upgrade === 'gateFortitude') return `城门立即回复 ${20 + t * 10} 点耐久；英雄最大生命 +${t * 35}。`;
+    if (upgrade === 'archerVolley') return `弓箭兵每次射击齐射 ${Math.min(5, 2 + Math.ceil(t / 2))} 支箭，扇形覆盖！`;
+    if (upgrade === 'infantryThorns') return `步兵重盾减伤 ${Math.min(45, 12 + t * 6)}%，反弹 ${25 + t * 12}% 近战伤害。`;
+    if (upgrade === 'heroRapidFire') return `英雄普攻有 ${Math.min(65, 15 + t * 10)}% 概率触发极速连发。`;
+    if (upgrade === 'ricochetShot') return `我方远程子弹/箭矢命中后弹射 ${t} 次（${55 + t * 5}% 伤害）。`;
+    if (upgrade === 'gateThorns') return `城门受击反弹 ${35 + t * 20}% 伤害并击退；全军反伤 +${t * 10}%。`;
+    if (upgrade === 'skillEcho') return `技能冷却额外 -${Math.min(35, 8 + t * 5)}%；释放回城门 ${6 + t * 4} 耐久并免费召兵。`;
+    if (upgrade === 'executeCrit') return `暴击率 +${t * 8}%（${(1.4 + t * 0.1).toFixed(1)}x 伤害），斩杀生命低于 ${10 + t * 3}% 的非 Boss。`;
+    return `主动技能冷却缩短 ${Math.min(45, 10 + t * 7)}%，技能伤害 +${t * 12}%。`;
 }
 
 export function hasRoguelikeResonance(
@@ -121,7 +132,7 @@ export function rollRoguelikeChoices(
     stacks?: Record<RoguelikeUpgradeType, number>
 ): RoguelikeUpgradeType[] {
     const available = ROGUELIKE_UPGRADE_POOL.filter(
-        (item) => item !== 'archerVolley' || archerUnlocked
+        (item) => (item !== 'archerVolley' || archerUnlocked) && (!stacks || (stacks[item] || 0) < MAX_HEX_TIER)
     );
     const choices: RoguelikeUpgradeType[] = [];
     while (choices.length < 3 && available.length > 0) {
@@ -216,11 +227,14 @@ export function openRoguelikeUpgradeModalView(ctx: RoguelikeUpgradeModalContext,
         }
         card.button.zoomScale = 0.94;
 
+        const nextTier = Math.min(MAX_HEX_TIER, currentStacks + 1);
         const badgeText = activableRes
-            ? `★ 选此立刻激活共鸣【${activableRes.name}】`
-            : isTransformative
-                ? (currentStacks > 0 ? `质变流派 · 已选x${currentStacks}` : '质变流派')
-                : (currentStacks > 0 ? `基础强化 · 已选x${currentStacks}` : '基础强化');
+            ? `★ 升级激活共鸣【${activableRes.name}】`
+            : currentStacks > 0
+                ? `海克斯进阶 ${HEX_TIERS[Math.min(MAX_HEX_TIER, currentStacks) - 1]} → ${HEX_TIERS[nextTier - 1]}`
+                : isTransformative
+                    ? `质变海克斯 · ${HEX_TIERS[0]} 阶`
+                    : `基础海克斯 · ${HEX_TIERS[0]} 阶`;
         const badgeLabel = host.createLabel(
             card.node,
             badgeText,
@@ -235,7 +249,7 @@ export function openRoguelikeUpgradeModalView(ctx: RoguelikeUpgradeModalContext,
 
         const cardTitle = host.createLabel(
             card.node,
-            getRoguelikeUpgradeTitle(upgrade, ctx.weapon),
+            getRoguelikeUpgradeTitle(upgrade, ctx.weapon, nextTier),
             0,
             28,
             23,
@@ -245,8 +259,8 @@ export function openRoguelikeUpgradeModalView(ctx: RoguelikeUpgradeModalContext,
         cardTitle.overflow = Label.Overflow.SHRINK;
 
         const descText = activableRes
-            ? `${getRoguelikeUpgradeDescription(upgrade, ctx.weapon)}\n共鸣效果：${activableRes.desc}`
-            : getRoguelikeUpgradeDescription(upgrade, ctx.weapon);
+            ? `${getRoguelikeUpgradeDescription(upgrade, ctx.weapon, nextTier)}\n共鸣效果：${activableRes.desc}`
+            : getRoguelikeUpgradeDescription(upgrade, ctx.weapon, nextTier);
         const description = host.createLabel(
             card.node,
             descText,
@@ -366,7 +380,7 @@ export function openRoguelikeOverviewModalView(ctx: RoguelikeOverviewModalContex
             const itemCard = host.createPanel(panel, `PickedCard_${upgrade}`, x, y, 282, 52, false, false);
             const t = host.createLabel(
                 itemCard,
-                `${getRoguelikeUpgradeTitle(upgrade, ctx.weapon)} ×${upgradeStacks}`,
+                getRoguelikeUpgradeTitle(upgrade, ctx.weapon, upgradeStacks),
                 0,
                 10,
                 14,
@@ -377,7 +391,7 @@ export function openRoguelikeOverviewModalView(ctx: RoguelikeOverviewModalContex
             t.overflow = Label.Overflow.SHRINK;
             const d = host.createLabel(
                 itemCard,
-                getRoguelikeUpgradeDescription(upgrade, ctx.weapon),
+                getRoguelikeUpgradeDescription(upgrade, ctx.weapon, upgradeStacks),
                 0,
                 -10,
                 11,

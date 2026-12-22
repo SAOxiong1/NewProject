@@ -580,7 +580,10 @@ export function refreshMainMenuUIView(ctx: MainMenuContext) {
         const rank = getHonorRank(save.honorPoints);
         handles.powerLabel.string = `${rank.title} · 战力 ${power}`;
     }
-    if (handles.goldLabel) handles.goldLabel.string = `局外金币  ${save.gold}`;
+    if (handles.goldLabel) {
+        const curStamina = save.stamina ?? 100;
+        handles.goldLabel.string = `金币 ${save.gold} · 体力 ${curStamina}/100`;
+    }
     if (handles.adGoldRemainingLabel) {
         const remaining = Math.max(0, DAILY_AD_GOLD_LIMIT - save.dailyAdGoldCount);
         handles.adGoldRemainingLabel.string = remaining > 0 ? `看广告 ${remaining}/5` : '今日已满';

@@ -8,6 +8,8 @@ import type {
     EndlessAffixType,
     EnemyConfig,
     EnemyType,
+    HeroConfig,
+    HeroId,
     HeroSkinConfig,
     HeroSkinId,
     HonorRankConfig,
@@ -132,6 +134,93 @@ export const THEME = {
     DISABLED_GRAY: new Color(119, 119, 119, 255),   // #777777
     HP_BUFFER: new Color(245, 218, 150, 235),
 };
+
+export const HERO_ROSTER: readonly HeroConfig[] = [
+    {
+        id: 'knight',
+        name: '暗夜守卫',
+        role: '均衡指挥官',
+        weaponName: '军团武装',
+        skillName: '军械切换',
+        skillDesc: '可自由切换散弹枪 / 烈焰大刀 / 雷霆战锤',
+        unlockType: 'default',
+        unlockTarget: 0,
+        unlockDesc: '默认解锁',
+        hpMult: 1.0,
+        atkMult: 1.0,
+        speedMult: 1.0,
+        color: new Color(214, 180, 118, 255),
+        accentColor: new Color(245, 208, 118, 255)
+    },
+    {
+        id: 'paladin',
+        name: '铁壁圣卫',
+        role: '重甲守城坦克',
+        weaponName: '圣盾重锤',
+        skillName: '圣盾壁垒',
+        skillDesc: '生命厚实，攻击附带微弱击退与稳固守城',
+        unlockType: 'gold',
+        unlockTarget: 3500,
+        unlockDesc: '花费 3500 金币解锁',
+        hpMult: 1.35,
+        atkMult: 0.9,
+        speedMult: 0.92,
+        color: new Color(162, 208, 255, 255),
+        accentColor: new Color(255, 224, 130, 255)
+    },
+    {
+        id: 'ranger',
+        name: '苍林游侠',
+        role: '远程疾风射手',
+        weaponName: '疾风长弓',
+        skillName: '箭雨疾风',
+        skillDesc: '移速最快、远程风筝输出稳定，身板偏脆',
+        unlockType: 'signIn',
+        unlockTarget: 7,
+        unlockDesc: '累计七日签到解锁',
+        hpMult: 0.8,
+        atkMult: 1.08,
+        speedMult: 1.12,
+        color: new Color(110, 214, 148, 255),
+        accentColor: new Color(72, 232, 160, 255)
+    },
+    {
+        id: 'warlord',
+        name: '赤焰督军',
+        role: '狂战破甲先锋',
+        weaponName: '裂地巨斧',
+        skillName: '战吼督战',
+        skillDesc: '劈砍爆发较高，鼓励配合前排小兵协同冲锋',
+        unlockType: 'shards',
+        unlockTarget: 30,
+        unlockDesc: '收集 30 枚英雄碎片合成（Boss/精英掉落）',
+        hpMult: 1.12,
+        atkMult: 1.15,
+        speedMult: 1.02,
+        color: new Color(255, 132, 92, 255),
+        accentColor: new Color(255, 86, 56, 255)
+    },
+    {
+        id: 'mage',
+        name: '奥术贤者',
+        role: '法术控场辅助',
+        weaponName: '星辉法杖',
+        skillName: '星辉新星',
+        skillDesc: '远程法术控场减速，配合军团稳步推进',
+        unlockType: 'ads',
+        unlockTarget: 10,
+        unlockDesc: '累计观看 10 条激励广告解锁',
+        hpMult: 0.78,
+        atkMult: 0.98,
+        speedMult: 1.0,
+        color: new Color(188, 136, 255, 255),
+        accentColor: new Color(156, 216, 255, 255)
+    }
+];
+
+export function getHeroConfig(id: HeroId | undefined): HeroConfig {
+    return HERO_ROSTER.find((h) => h.id === id) ?? HERO_ROSTER[0];
+}
 
 export const HERO_SKINS: readonly HeroSkinConfig[] = [
     {
@@ -289,11 +378,20 @@ export const SKILL_GALLERY_EFFECTS: Record<SkillType, string> = {
     iceRing: '范围伤害并减速',
     kingHorn: '鼓舞全军，强化战斗',
     firewave: '发射烈焰斩空波',
-    inferno: '范围爆发并施加灼烧'
+    inferno: '范围爆发并施加灼烧',
+    randomSummon: '全员回血40%，随机召0~5名基础兵'
 };
 
 export const DAILY_AD_GOLD_LIMIT = 5;
 export const DAILY_AD_GOLD_REWARD = 100;
+export const STAMINA_MAX = 100;
+export const STAMINA_REGEN_SECONDS = 360; // 每 6 分钟恢复 1 点
+export const STAMINA_COST_STAGE = 10;
+export const STAMINA_COST_DAILY = 10;
+export const STAMINA_COST_ENDLESS = 15;
+export const STAMINA_AD_REWARD = 30;
+export const STAMINA_AD_LIMIT = 3;
+export const STAMINA_POTION_VALUE = 20;
 export const STAGE_STAR_CHESTS = [
     { stars: 15, rewardGold: 120 },
     { stars: 30, rewardGold: 220 },
@@ -301,7 +399,23 @@ export const STAGE_STAR_CHESTS = [
     { stars: 90, rewardGold: 800 }
 ] as const;
 export const REWARDED_VIDEO_AD_UNIT_ID = 'replace-with-douyin-ad-unit-id';
-export const SIGN_IN_REWARDS = [60, 80, 100, 120, 150, 180, 300] as const;
+export const SIGN_IN_REWARDS = [300, 400, 550, 700, 900, 1200, 1500] as const;
+export interface SignInBonusItem {
+    gold: number;
+    staminaPotions?: number;
+    doubleSilverTickets?: number;
+    freeRerollTickets?: number;
+    label: string;
+}
+export const SIGN_IN_ITEMS: readonly SignInBonusItem[] = [
+    { gold: 300, staminaPotions: 1, label: '+300金 · 体力药×1' },
+    { gold: 400, doubleSilverTickets: 1, label: '+400金 · 双倍银券×1' },
+    { gold: 550, freeRerollTickets: 1, label: '+550金 · 重抽券×1' },
+    { gold: 700, staminaPotions: 2, label: '+700金 · 体力药×2' },
+    { gold: 900, doubleSilverTickets: 1, freeRerollTickets: 1, label: '+900金 · 银券+重抽' },
+    { gold: 1200, staminaPotions: 2, doubleSilverTickets: 1, label: '+1200金 · 药×2+银券' },
+    { gold: 1500, staminaPotions: 3, doubleSilverTickets: 2, freeRerollTickets: 2, label: '+1500金 · 豪华补给包' }
+];
 
 export const DAILY_TASKS = [
     { title: '击杀 50 名敌人', target: 50, reward: 80 },

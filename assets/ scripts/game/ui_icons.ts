@@ -22,7 +22,8 @@ export function skillGlow(skill: SkillType): Color {
         iceRing: new Color(80, 190, 255),
         kingHorn: new Color(255, 205, 72),
         firewave: new Color(255, 99, 36),
-        inferno: new Color(255, 65, 29)
+        inferno: new Color(255, 65, 29),
+        randomSummon: new Color(188, 132, 255)
     };
     return colors[skill];
 }
