@@ -196,6 +196,14 @@ export function stepUnitAnim(
         const p = 1 - anim.attackTimer / Math.max(0.001, anim.attackDuration);
         const d = anim.attackDir;
         switch (anim.attackStyle) {
+            case 'taunt': {
+                const wave = Math.sin(p * Math.PI);
+                atkY = 12 * wave;
+                atkAngle = Math.sin(p * Math.PI * 2) * 9;
+                atkSx = 1 + 0.12 * wave;
+                atkSy = 1 + 0.08 * wave;
+                break;
+            }
             case 'punch': {
                 const lunge = p < 0.38 ? p / 0.38 : Math.max(0, 1 - (p - 0.38) / 0.62);
                 atkX = d * 16 * lunge;
@@ -381,7 +389,7 @@ export function stepUnitAnim(
     }
     const sprite = body.getComponent(Sprite);
     if (sprite) {
-        sprite.color = showHitFlash ? new Color(255, 205, 190, 255) : Color.WHITE;
+        sprite.color = showHitFlash ? new Color(255, 205, 190, 255) : (anim.baseTint ?? Color.WHITE);
     }
 
     body.setPosition(atkX + hitX, atkY + hitY, 0);

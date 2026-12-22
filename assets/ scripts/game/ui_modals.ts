@@ -1,4 +1,4 @@
-import { Color, Graphics, Label, Node, SpriteFrame, UITransform } from 'cc';
+import { Color, Graphics, Label, Node, Sprite, SpriteFrame, UITransform } from 'cc';
 import {
     DAILY_BONUS_AFFIXES,
     DAILY_CHALLENGE_HONOR_REWARD,
@@ -13,8 +13,13 @@ import {
     HERO_SKINS,
     SIGN_IN_ITEMS,
     SIGN_IN_REWARDS,
+    SKELETON_KING_AFFIX_LABELS,
+    SKELETON_KING_AFFIX_POOL,
     STAGE_STAR_CHESTS,
-    THEME
+    THEME,
+    THRONE_RAID_AD_DAILY_LIMIT,
+    THRONE_RAID_FREE_DAILY_LIMIT,
+    THRONE_RAID_HONOR_REWARD
 } from './config';
 import type {
     ButtonState,
@@ -25,6 +30,7 @@ import type {
     HeroSkinId,
     ModalType,
     SaveData,
+    SkeletonKingEvolution,
     SkillType,
     UIButtonHandle,
     UIButtonVariant,
@@ -120,6 +126,24 @@ export interface DailyChallengeModalContext {
     onStartChallenge: () => void;
     onOpenCamp: () => void;
     onClaimWeekChest: (days: number) => void;
+}
+
+export interface ThroneRaidModalContext {
+    host: ModalHost;
+    save: SaveData;
+    tier: number;
+    maxTier: number;
+    evo: SkeletonKingEvolution;
+    kingSprite?: SpriteFrame | null;
+    freeRemaining: number;
+    adRemaining: number;
+    isAdShowing: boolean;
+    equippedWeapon: WeaponType;
+    skillLoadout: [SkillType | null, SkillType | null];
+    skillNames: Record<SkillType, string>;
+    onStartFreeRaid: () => void;
+    onWatchAdRaid: () => void;
+    onOpenCamp: () => void;
 }
 
 export interface HeroSkinsModalContext {
@@ -757,7 +781,7 @@ export function openHeroSkinsModalView(ctx: HeroSkinsModalContext) {
         return;
     }
 
-    const hint = host.createLabel(panel, '纯染色与光效变体 · 切换后主界面与战斗内同步生效', 0, 318, 14, THEME.TEXT_WARM_GRAY);
+    const hint = host.createLabel(panel, '高辨识度甲胄、徽记与光效 · 切换后主界面与战斗内同步生效', 0, 318, 14, THEME.TEXT_WARM_GRAY);
     hint.node.getComponent(UITransform)!.setContentSize(540, 26);
 
     const equippedId: HeroSkinId = save.equippedHeroSkin || 'classic';
@@ -803,6 +827,47 @@ export function openHeroSkinsModalView(ctx: HeroSkinsModalContext) {
         sg.fillColor = skin.tint;
         sg.circle(0, 17, 10);
         sg.fill();
+        sg.strokeColor = skin.accentColor;
+        sg.lineWidth = 2.5;
+        if (skin.id === 'paladin') {
+            sg.moveTo(-16, 7);
+            sg.lineTo(-23, -2);
+            sg.lineTo(-15, 1);
+            sg.stroke();
+            sg.moveTo(16, 7);
+            sg.lineTo(23, -2);
+            sg.lineTo(15, 1);
+            sg.stroke();
+            sg.moveTo(0, -5);
+            sg.lineTo(0, 8);
+            sg.moveTo(-5, 2);
+            sg.lineTo(5, 2);
+            sg.stroke();
+        } else if (skin.id === 'shadow') {
+            sg.moveTo(-16, 4);
+            sg.lineTo(-25, -5);
+            sg.lineTo(-18, 10);
+            sg.stroke();
+            sg.moveTo(16, 4);
+            sg.lineTo(25, -5);
+            sg.lineTo(18, 10);
+            sg.stroke();
+            sg.arc(0, 17, 13, -1.1, 1.1, false);
+            sg.stroke();
+        } else if (skin.id === 'inferno') {
+            sg.moveTo(-18, 7);
+            sg.lineTo(-25, -5);
+            sg.lineTo(-19, 13);
+            sg.stroke();
+            sg.moveTo(18, 7);
+            sg.lineTo(25, -5);
+            sg.lineTo(19, 13);
+            sg.stroke();
+            sg.moveTo(-7, -4);
+            sg.lineTo(0, -16);
+            sg.lineTo(7, -4);
+            sg.stroke();
+        }
         // 护目面罩
         sg.fillColor = THEME.OUTLINE_DARK;
         sg.rect(-6, 15, 12, 3);
@@ -859,6 +924,308 @@ export function openHeroSkinsModalView(ctx: HeroSkinsModalContext) {
             equipped ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_WHITE
         );
     });
+
+    host.setLayerRecursively(overlay);
+}
+
+/** 独立入口「王座讨伐」战前情报预览窗（复用每日挑战风格） */
+export function openThroneRaidModalView(ctx: ThroneRaidModalContext) {
+    const { host, evo } = ctx;
+    const overlay = createModalOverlay(host, 'ThroneRaidOverlay', 'throneRaid', 235);
+    if (!overlay) return;
+
+    const panel = host.createPanel(overlay, 'ThroneRaidPanel', 0, 0, 648, 960, true, true);
+    const titleLbl = host.createLabel(panel, '王座讨伐 · 战前情报', -16, 424, 28, new Color(226, 152, 255, 255), 2);
+    titleLbl.isBold = true;
+    const close = host.createStyledButton(panel, 'ThroneRaidClose', 266, 424, 84, 64, () => host.closeModal(), THEME.ENEMY_RED);
+    host.createLabel(close.node, '关闭', 0, 0, 15, THEME.TEXT_WARM_WHITE);
+
+    const statusLbl = host.createLabel(
+        panel,
+        `当前阶数：${evo.title}（历史最高 ${ctx.maxTier} 阶） · 单波首领战`,
+        0,
+        370,
+        15,
+        THEME.HIGHLIGHT_GOLD
+    );
+    statusLbl.node.getComponent(UITransform)!.setContentSize(580, 28);
+    statusLbl.overflow = Label.Overflow.SHRINK;
+
+    // 卡片 1：当前阶数专属预览立绘 + 阶数数值倍率
+    const multCard = host.createPanel(panel, 'ThroneMultCard', 0, 270, 588, 136, false, false);
+    const mStrip = host.createNode(multCard, 'AccentStrip', -286, 0);
+    const mg = mStrip.addComponent(Graphics);
+    mg.fillColor = new Color(188, 96, 255, 255);
+    mg.roundRect(-5, -52, 10, 104, 4);
+    mg.fill();
+
+    const textLeftX = ctx.kingSprite ? -154 : -262;
+    const contentW = ctx.kingSprite ? 426 : 526;
+    if (ctx.kingSprite) {
+        const previewBg = host.createNode(multCard, 'KingPreviewBg', -222, 0);
+        previewBg.addComponent(UITransform).setContentSize(100, 100);
+        const pg = previewBg.addComponent(Graphics);
+        // 轻微投影与双层暗金/紫金边框
+        pg.fillColor = new Color(8, 6, 8, 180);
+        pg.roundRect(-48, -52, 98, 98, 12);
+        pg.fill();
+        pg.fillColor = new Color(22, 16, 26, 235);
+        pg.roundRect(-50, -50, 100, 100, 10);
+        pg.fill();
+        pg.strokeColor = new Color(188, 96, 255, 220);
+        pg.lineWidth = 2.5;
+        pg.roundRect(-50, -50, 100, 100, 10);
+        pg.stroke();
+        pg.strokeColor = new Color(245, 208, 118, 110);
+        pg.lineWidth = 1;
+        pg.roundRect(-46, -46, 92, 92, 8);
+        pg.stroke();
+        const sprNode = host.createNode(previewBg, 'KingPreviewSprite', 0, 0);
+        sprNode.addComponent(UITransform).setContentSize(88, 88);
+        const spr = sprNode.addComponent(Sprite);
+        spr.sizeMode = Sprite.SizeMode.CUSTOM;
+        spr.spriteFrame = ctx.kingSprite;
+    }
+
+    const mTag = host.createLabel(multCard, '[阶数倍率]', textLeftX, 36, 15, new Color(216, 142, 255, 255));
+    mTag.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+    mTag.node.getComponent(UITransform)!.setContentSize(112, 24);
+    mTag.horizontalAlign = Label.HorizontalAlign.LEFT;
+
+    const mName = host.createLabel(
+        multCard,
+        `Lv.${ctx.tier} · 悬赏 ×${evo.rewardMult.toFixed(2)}`,
+        textLeftX + 114,
+        36,
+        20,
+        THEME.HIGHLIGHT_GOLD
+    );
+    mName.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+    mName.node.getComponent(UITransform)!.setContentSize(contentW - 114, 28);
+    mName.horizontalAlign = Label.HorizontalAlign.LEFT;
+    mName.overflow = Label.Overflow.SHRINK;
+
+    const drPct = Math.round(Math.min(0.65, 0.35 + evo.drBonus) * 100);
+    const shieldPct = Math.round((0.20 + evo.extraShieldPct) * 100);
+    const mDesc = host.createLabel(
+        multCard,
+        `生命 ×${evo.hpMult.toFixed(2)}  ｜  攻击 ×${evo.atkMult.toFixed(2)}  ｜  减伤 ${drPct}%\n` +
+        `攻速间隔 ×${evo.cdMult.toFixed(2)}  ｜  移速 +${Math.round(evo.speedBonus)}  ｜  护盾 ${shieldPct}%`,
+        textLeftX,
+        -16,
+        ctx.kingSprite ? 14 : 15,
+        THEME.TEXT_WARM_WHITE
+    );
+    mDesc.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+    mDesc.node.getComponent(UITransform)!.setContentSize(contentW, 56);
+    mDesc.horizontalAlign = Label.HorizontalAlign.LEFT;
+    mDesc.lineHeight = 27;
+    mDesc.overflow = Label.Overflow.SHRINK;
+
+    // 卡片 2：觉醒技能 & 词条（技能与终局词条分层着色）
+    const skillCard = host.createPanel(panel, 'ThroneSkillCard', 0, 114, 588, 148, false, false);
+    const sStrip = host.createNode(skillCard, 'AccentStrip', -286, 0);
+    const sg = sStrip.addComponent(Graphics);
+    sg.fillColor = THEME.ENEMY_RED;
+    sg.roundRect(-5, -58, 10, 116, 4);
+    sg.fill();
+
+    const sTag = host.createLabel(skillCard, '[觉醒技能与词条]', -262, 48, 15, new Color(255, 132, 120, 255));
+    sTag.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+    sTag.node.getComponent(UITransform)!.setContentSize(180, 24);
+    sTag.horizontalAlign = Label.HorizontalAlign.LEFT;
+
+    const awakenedSkills = ['魂火横扫', '君王征召', '亡君狂怒'];
+    if (ctx.tier >= 2) awakenedSkills.push('裂地魂斩', '死灵收割');
+    if (ctx.tier >= 3) awakenedSkills.push('禁卫降临', '骸骨天灾');
+    if (ctx.tier >= 4) awakenedSkills.push('不朽复生(二命)');
+    if (ctx.tier >= 5) awakenedSkills.push('高频魂斩', '王座威压');
+
+    const sDesc = host.createLabel(
+        skillCard,
+        `已觉醒：${awakenedSkills.join(' · ')}`,
+        -262,
+        6,
+        15,
+        THEME.TEXT_WARM_WHITE
+    );
+    sDesc.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+    sDesc.node.getComponent(UITransform)!.setContentSize(526, 48);
+    sDesc.horizontalAlign = Label.HorizontalAlign.LEFT;
+    sDesc.lineHeight = 23;
+    sDesc.enableWrapText = true;
+    sDesc.overflow = Label.Overflow.SHRINK;
+
+    const divider = host.createNode(skillCard, 'SkillDivider', 0, -24);
+    const dg = divider.addComponent(Graphics);
+    dg.strokeColor = new Color(200, 157, 84, 70);
+    dg.lineWidth = 1;
+    dg.moveTo(-262, 0);
+    dg.lineTo(262, 0);
+    dg.stroke();
+
+    const hasEndgameAffix = evo.extraAffixesCount > 0;
+    const affixHint = hasEndgameAffix
+        ? `终局词条 ×${evo.extraAffixesCount}（池：${SKELETON_KING_AFFIX_POOL.map(a => SKELETON_KING_AFFIX_LABELS[a].name).join(' / ')}）`
+        : ctx.tier < 5
+            ? `升阶预告：晋升 ${ctx.tier + 1} 阶将觉醒新首领技能（6 阶解锁终局词条）`
+            : '升阶预告：晋升 6 阶将随机附加终局词条';
+
+    const affixLbl = host.createLabel(
+        skillCard,
+        affixHint,
+        -262,
+        -46,
+        13,
+        hasEndgameAffix ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_GRAY
+    );
+    affixLbl.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+    affixLbl.node.getComponent(UITransform)!.setContentSize(526, 28);
+    affixLbl.horizontalAlign = Label.HorizontalAlign.LEFT;
+    affixLbl.overflow = Label.Overflow.SHRINK;
+
+    // 卡片 3：战前配装与推荐克制（与每日挑战统一为双行配装 + 独立克制行）
+    const loadoutPanel = host.createPanel(panel, 'ThroneLoadoutPanel', 0, -34, 588, 120, false, false);
+    const weaponName = ctx.equippedWeapon === 'hammer'
+        ? '雷霆战锤'
+        : ctx.equippedWeapon === 'blade'
+            ? '烈焰大刀'
+            : '散弹枪';
+    const skillsText = ctx.skillLoadout
+        .filter((s): s is SkillType => s !== null)
+        .map((s) => ctx.skillNames[s])
+        .join(' / ') || '未装备';
+    const loadoutTitle = host.createLabel(loadoutPanel, `当前配装：${weaponName}`, -264, 32, 16, THEME.HIGHLIGHT_GOLD);
+    loadoutTitle.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+    loadoutTitle.node.getComponent(UITransform)!.setContentSize(386, 26);
+    loadoutTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
+    loadoutTitle.overflow = Label.Overflow.SHRINK;
+
+    const loadoutSub = host.createLabel(loadoutPanel, `主动技能：${skillsText}`, -264, 0, 14, THEME.TEXT_WARM_WHITE);
+    loadoutSub.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+    loadoutSub.node.getComponent(UITransform)!.setContentSize(386, 24);
+    loadoutSub.horizontalAlign = Label.HorizontalAlign.LEFT;
+    loadoutSub.overflow = Label.Overflow.SHRINK;
+
+    const counterTip = host.createLabel(
+        loadoutPanel,
+        '推荐克制：冰环打断蓄力 · 雷霆战锤破甲 · 优先击破护盾',
+        -264,
+        -32,
+        13,
+        THEME.SILVER_BLUE
+    );
+    counterTip.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+    counterTip.node.getComponent(UITransform)!.setContentSize(392, 26);
+    counterTip.horizontalAlign = Label.HorizontalAlign.LEFT;
+    counterTip.overflow = Label.Overflow.SHRINK;
+
+    const campBtn = host.createStyledButton(
+        loadoutPanel,
+        'ThroneGoCampBtn',
+        208,
+        0,
+        138,
+        68,
+        () => ctx.onOpenCamp(),
+        THEME.SILVER_BLUE
+    );
+    host.createLabel(campBtn.node, '调整配装', 0, 0, 15, THEME.TEXT_WARM_WHITE);
+
+    // 卡片 4：每日次数分槽徽章与奖励预估
+    const quotaPanel = host.createPanel(panel, 'ThroneQuotaPanel', 0, -176, 588, 136, false, false);
+    const estGold = Math.round((80 * 3 + 30 * 2) * evo.rewardMult);
+    const estShards = ctx.tier >= 5 ? '3~5' : '2~4';
+
+    const drawQuotaBadge = (name: string, x: number, title: string, value: string, accent: Color, active: boolean) => {
+        const badge = host.createNode(quotaPanel, name, x, 24);
+        badge.addComponent(UITransform).setContentSize(264, 52);
+        const bg = badge.addComponent(Graphics);
+        bg.fillColor = new Color(20, 16, 14, 210);
+        bg.roundRect(-132, -26, 264, 52, 8);
+        bg.fill();
+        bg.strokeColor = active ? accent : new Color(110, 100, 92, 140);
+        bg.lineWidth = active ? 1.8 : 1;
+        bg.roundRect(-132, -26, 264, 52, 8);
+        bg.stroke();
+
+        const bTitle = host.createLabel(badge, title, -112, 0, 14, THEME.TEXT_WARM_GRAY);
+        bTitle.node.getComponent(UITransform)!.setAnchorPoint(0, 0.5);
+        bTitle.node.getComponent(UITransform)!.setContentSize(142, 24);
+        bTitle.horizontalAlign = Label.HorizontalAlign.LEFT;
+
+        const bVal = host.createLabel(badge, value, 114, 0, 18, active ? accent : THEME.TEXT_WARM_GRAY, 1);
+        bVal.node.getComponent(UITransform)!.setAnchorPoint(1, 0.5);
+        bVal.node.getComponent(UITransform)!.setContentSize(96, 26);
+        bVal.horizontalAlign = Label.HorizontalAlign.RIGHT;
+        bVal.isBold = true;
+    };
+
+    drawQuotaBadge(
+        'FreeQuotaBadge',
+        -138,
+        '免费次数（免体力）',
+        `${ctx.freeRemaining} / ${THRONE_RAID_FREE_DAILY_LIMIT}`,
+        THEME.ALLY_GREEN,
+        ctx.freeRemaining > 0
+    );
+    drawQuotaBadge(
+        'AdQuotaBadge',
+        138,
+        '广告追加次数',
+        `${ctx.adRemaining} / ${THRONE_RAID_AD_DAILY_LIMIT}`,
+        THEME.GOLD_AMBER,
+        ctx.adRemaining > 0
+    );
+
+    const rewardLbl = host.createLabel(
+        quotaPanel,
+        `首领悬赏：约 +${estGold} 金币 · 赤焰督军碎片 ×${estShards} · 首破荣誉 +${THRONE_RAID_HONOR_REWARD}`,
+        0,
+        -32,
+        14,
+        THEME.HIGHLIGHT_GOLD
+    );
+    rewardLbl.node.getComponent(UITransform)!.setContentSize(544, 28);
+    rewardLbl.overflow = Label.Overflow.SHRINK;
+
+    // 底部主按钮
+    const canFree = ctx.freeRemaining > 0;
+    const canAd = !canFree && ctx.adRemaining > 0 && !ctx.isAdShowing;
+    const mainBtn = host.createStyledButton(
+        panel,
+        'ThroneStartBtn',
+        0,
+        -346,
+        420,
+        92,
+        () => {
+            if (canFree) ctx.onStartFreeRaid();
+            else if (canAd) ctx.onWatchAdRaid();
+        },
+        canFree ? THEME.ALLY_GREEN : canAd ? THEME.GOLD_AMBER : THEME.DISABLED_GRAY,
+        84,
+        canFree || canAd ? 'primaryGold' : 'default'
+    );
+    host.setButtonState(mainBtn, canFree || canAd ? 'available' : 'disabled');
+    const btnText = canFree
+        ? `开始讨伐 Lv.${ctx.tier}（免费 ${ctx.freeRemaining}/${THRONE_RAID_FREE_DAILY_LIMIT}）`
+        : canAd
+            ? `看广告追加讨伐（剩余 ${ctx.adRemaining} 次）`
+            : '今日讨伐次数已用完';
+    const startLbl = host.createLabel(mainBtn.node, btnText, 0, 0, 20, THEME.TEXT_WARM_WHITE, 2);
+    startLbl.isBold = true;
+
+    const footer = host.createLabel(
+        panel,
+        '每日 0:00 重置讨伐次数 · 击败当前阶数自动晋升下一阶',
+        0,
+        -432,
+        14,
+        THEME.TEXT_WARM_GRAY
+    );
+    footer.node.getComponent(UITransform)!.setContentSize(520, 24);
+    footer.overflow = Label.Overflow.SHRINK;
 
     host.setLayerRecursively(overlay);
 }

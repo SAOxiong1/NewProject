@@ -15,6 +15,7 @@ import type {
     HonorRankConfig,
     RoguelikeUpgradeType,
     RoguelikeResonanceConfig,
+    SkeletonKingAffix,
     SkillType,
     SoldierSynergyConfig,
     SoldierSynergyId
@@ -49,6 +50,10 @@ export const ENDLESS_UNLOCK_STAGE = 5;
 export const BLADE_UNLOCK_COST = 500;
 export const HAMMER_UNLOCK_COST = 800;
 export const DAILY_CHALLENGE_UNLOCK_STAGE = 3;
+export const THRONE_RAID_UNLOCK_STAGE = 15;
+export const THRONE_RAID_FREE_DAILY_LIMIT = 2;
+export const THRONE_RAID_AD_DAILY_LIMIT = 1;
+export const THRONE_RAID_HONOR_REWARD = 30;
 export const DAILY_CHALLENGE_WAVES = 5;
 export const DAILY_CHALLENGE_REWARD_GOLD = 150;
 export const DAILY_CHALLENGE_HONOR_REWARD = 30;
@@ -229,33 +234,37 @@ export const HERO_SKINS: readonly HeroSkinConfig[] = [
         desc: '经典默认外观',
         unlockDesc: '默认解锁',
         tint: new Color(255, 255, 255, 255),
+        accentColor: new Color(235, 226, 195, 255),
         auraColor: new Color(255, 217, 103, 200),
         hasAura: false
     },
     {
         id: 'paladin',
         name: '圣殿金甲',
-        desc: '暖金圣光着色 · 圣殿光环',
+        desc: '高饱和暖金甲胄 · 圣光十字',
         unlockDesc: '通关第 30 关解锁',
-        tint: new Color(255, 232, 162, 255),
+        tint: new Color(255, 220, 132, 255),
+        accentColor: new Color(255, 245, 191, 255),
         auraColor: new Color(255, 214, 96, 225),
         hasAura: true
     },
     {
         id: 'shadow',
         name: '暗夜猎手',
-        desc: '幽影紫晶着色 · 暗月光环',
+        desc: '深紫水晶甲胄 · 暗月弯刃',
         unlockDesc: '主线满 90 星（全三星）解锁',
-        tint: new Color(188, 162, 255, 255),
+        tint: new Color(146, 112, 238, 255),
+        accentColor: new Color(220, 188, 255, 255),
         auraColor: new Color(168, 120, 255, 225),
         hasAura: true
     },
     {
         id: 'inferno',
         name: '烈焰战神',
-        desc: '炽焰赤金着色 · 焚天光环',
+        desc: '炽焰赤金甲胄 · 焚天火纹',
         unlockDesc: '军衔达到「圣殿统领」解锁',
-        tint: new Color(255, 166, 120, 255),
+        tint: new Color(255, 92, 72, 255),
+        accentColor: new Color(255, 225, 92, 255),
         auraColor: new Color(255, 108, 56, 230),
         hasAura: true
     }
@@ -266,13 +275,40 @@ export function getHeroSkinConfig(id: HeroSkinId | undefined): HeroSkinConfig {
 }
 
 export const ENEMY_TYPES: EnemyType[] = [
-    'club', 'archer', 'spear', 'swordShield', 'axe', 'flail', 'trident', 'imp', 'drum', 'necromancer', 'siegeCart'
+    'club', 'archer', 'spear', 'swordShield', 'axe', 'flail', 'trident', 'imp', 'drum', 'necromancer', 'siegeCart', 'boneGiant', 'skeletonKing'
 ];
 
 export const ENEMY_KILL_MILESTONES = [
     { target: 50, rewardGold: 60, bonusPct: 2 },
     { target: 200, rewardGold: 150, bonusPct: 4 },
     { target: 500, rewardGold: 320, bonusPct: 6 }
+] as const;
+
+export const BOSS_KILL_MILESTONES = [
+    { target: 1, rewardGold: 120, bonusPct: 2 },
+    { target: 5, rewardGold: 260, bonusPct: 4 },
+    { target: 10, rewardGold: 500, bonusPct: 6 }
+] as const;
+
+export const SKELETON_KING_AFFIX_POOL: readonly SkeletonKingAffix[] = [
+    'lifesteal',
+    'thorns',
+    'blinkStrike',
+    'mirrorClone'
+];
+
+export const SKELETON_KING_AFFIX_LABELS: Record<SkeletonKingAffix, { name: string; desc: string }> = {
+    lifesteal: { name: '吸血王剑', desc: '普攻回复实际伤害 12%' },
+    thorns: { name: '反伤骨甲', desc: '反弹 15% 近战伤害' },
+    blinkStrike: { name: '暗影突进', desc: '每 15s 向前闪现劈砍' },
+    mirrorClone: { name: '王座分身', desc: '半血召唤 35% 血量幻影' }
+};
+
+export const SKELETON_KING_MILESTONES = [
+    { tier: 1, rewardGold: 300, label: '解锁骷髅王图鉴 + 300 金' },
+    { tier: 3, rewardGold: 800, label: '弑君暗金称号 + 800 金' },
+    { tier: 5, rewardGold: 1500, label: '王者克星（对Boss伤+5%）+ 1500 金' },
+    { tier: 10, rewardGold: 3000, label: '深渊终结者徽章 + 3000 金' }
 ] as const;
 
 export const ENEMY_CONFIG: Record<EnemyType, EnemyConfig> = {
@@ -341,6 +377,18 @@ export const ENEMY_CONFIG: Record<EnemyType, EnemyConfig> = {
         attackRange: 58, attackCooldown: 1.5, gateDamage: 42, silverReward: 20,
         goldReward: 18, damageReduction: 0.3, displayScale: 1.18, supportRange: 0,
         color: new Color(138, 92, 64)
+    },
+    boneGiant: {
+        unlockStage: 15, hp: 520, speed: 20, attackDamage: 48,
+        attackRange: 76, attackCooldown: 1.8, gateDamage: 58, silverReward: 28,
+        goldReward: 24, damageReduction: 0.22, displayScale: 1.45, supportRange: 0,
+        color: new Color(118, 136, 98)
+    },
+    skeletonKing: {
+        unlockStage: 30, hp: 1500, speed: 24, attackDamage: 58,
+        attackRange: 96, attackCooldown: 1.45, gateDamage: 34, silverReward: 60,
+        goldReward: 80, damageReduction: 0.35, displayScale: 1.65, supportRange: 280,
+        color: new Color(168, 64, 212)
     }
 };
 
@@ -355,7 +403,9 @@ export const ENEMY_GALLERY_NAMES: Record<EnemyType, string> = {
     imp: '骷髅小鬼',
     drum: '骷髅战鼓手',
     necromancer: '骷髅死灵法师',
-    siegeCart: '骨刺攻城车'
+    siegeCart: '骨刺攻城车',
+    boneGiant: '骸骨巨像',
+    skeletonKing: '骷髅王'
 };
 
 export const ENEMY_GALLERY_HINTS: Record<EnemyType, string> = {
@@ -369,7 +419,9 @@ export const ENEMY_GALLERY_HINTS: Record<EnemyType, string> = {
     imp: '高速突进，攻击频率极高',
     drum: '战鼓支援，鼓舞附近敌军',
     necromancer: '周期召唤小鬼并治疗周围敌军，建议集火',
-    siegeCart: '高甲高血且免疫击退，撞击城门极痛'
+    siegeCart: '高甲高血且免疫击退，撞击城门极痛',
+    boneGiant: '巨型攻城亡灵，高血高甲免疫常规击退，每3击蓄力重砸且阵亡裂解骷髅小鬼',
+    skeletonKing: '终极宿敌：免疫击退、白骨护盾需爆发击破、冰环可打断蓄力横扫；随阶数觉醒魂斩、天灾、二命复生与终局词条'
 };
 
 export const SKILL_GALLERY_EFFECTS: Record<SkillType, string> = {
@@ -379,7 +431,7 @@ export const SKILL_GALLERY_EFFECTS: Record<SkillType, string> = {
     kingHorn: '鼓舞全军，强化战斗',
     firewave: '发射烈焰斩空波',
     inferno: '范围爆发并施加灼烧',
-    randomSummon: '全员回血40%，随机召0~5名基础兵'
+    randomSummon: '随机召0~5名基础兵'
 };
 
 export const DAILY_AD_GOLD_LIMIT = 5;
@@ -512,7 +564,10 @@ export const ACHIEVEMENTS: readonly AchievementConfig[] = [
     { id: 'boss_30', title: '暗影克星', desc: '累计击败 30 次守关 Boss', metric: 'totalBossKills', target: 30, rewardGold: 380, rewardHonor: 40 },
     { id: 'emile_5', title: '猎魔新秀', desc: '敌军图鉴里程碑累计达成 5 档', metric: 'enemyMilestonesCount', target: 5, rewardGold: 100, rewardHonor: 15 },
     { id: 'emile_15', title: '博物学者', desc: '敌军图鉴里程碑累计达成 15 档', metric: 'enemyMilestonesCount', target: 15, rewardGold: 220, rewardHonor: 25 },
-    { id: 'emile_27', title: '全境通晓', desc: '敌军图鉴全部 27 档里程碑满达成', metric: 'enemyMilestonesCount', target: 27, rewardGold: 420, rewardHonor: 40 }
+    { id: 'emile_27', title: '全境通晓', desc: '敌军图鉴全部 27 档里程碑满达成', metric: 'enemyMilestonesCount', target: 27, rewardGold: 420, rewardHonor: 40 },
+    { id: 'king_1', title: '初斩骸王', desc: '首次击败终极宿敌骷髅王', metric: 'skeletonKingMaxTier', target: 1, rewardGold: 150, rewardHonor: 20 },
+    { id: 'king_5', title: '五阶破君', desc: '击败 5 阶及以上骷髅王', metric: 'skeletonKingMaxTier', target: 5, rewardGold: 350, rewardHonor: 40 },
+    { id: 'king_10', title: '十冠登神', desc: '击败 10 阶及以上骷髅王', metric: 'skeletonKingMaxTier', target: 10, rewardGold: 600, rewardHonor: 60 }
 ];
 
 export const SOLDIER_SYNERGIES: Record<SoldierSynergyId, SoldierSynergyConfig> = {
@@ -533,6 +588,12 @@ export const SOLDIER_SYNERGIES: Record<SoldierSynergyId, SoldierSynergyConfig> =
         name: '远程火力网',
         shortDesc: '弓手射程+40 · 20%暴击',
         color: THEME.ALLY_GREEN
+    },
+    titanBastion: {
+        id: 'titanBastion',
+        name: '巨像壁垒',
+        shortDesc: '前排减伤12% · 巨像震荡范围+25%',
+        color: new Color(218, 168, 88, 255)
     }
 };
 

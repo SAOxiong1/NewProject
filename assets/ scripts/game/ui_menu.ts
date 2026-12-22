@@ -7,7 +7,8 @@ import {
     getHeroSkinConfig,
     getHonorRank,
     SIGN_IN_REWARDS,
-    THEME
+    THEME,
+    THRONE_RAID_UNLOCK_STAGE
 } from './config';
 import type { PermanentUpgrade, SaveData, SkillType, SoldierType, UIButtonHandle, WeaponType } from './types';
 import type { ModalHost } from './ui_modals';
@@ -32,11 +33,13 @@ export interface MainMenuUIHandles {
     dailyTaskRedDot: Node | null;
     galleryRedDot: Node | null;
     dailyChallengeRedDot: Node | null;
+    throneRaidRedDot: Node | null;
     stageSelectRedDot: Node | null;
     sidebarButton: UIButtonHandle | null;
     startButton: UIButtonHandle | null;
     endlessButton: UIButtonHandle | null;
     dailyChallengeButton: UIButtonHandle | null;
+    throneRaidButton: UIButtonHandle | null;
 }
 
 export interface MainMenuContext {
@@ -70,6 +73,9 @@ export interface MainMenuContext {
     hasClaimableAchievement: () => boolean;
     hasClaimableStarChest: () => boolean;
     isDailyChallengeClearedToday: () => boolean;
+    isThroneRaidUnlocked: () => boolean;
+    getThroneRaidFreeRemaining: () => number;
+    getThroneRaidTier: () => number;
     resetDailyTasksIfNeeded: () => boolean;
     resetDailyAdGoldIfNeeded: () => boolean;
     savePersistentData: () => void;
@@ -82,6 +88,7 @@ export interface MainMenuContext {
     onChangeStage: (direction: -1 | 1) => void;
     onStartEndless: () => void;
     onStartDailyChallenge: () => void;
+    onOpenThroneRaid: () => void;
     onStartCampaign: (stage: number) => void;
     onOpenCamp: () => void;
     onOpenDailyTasks: () => void;
@@ -110,11 +117,13 @@ export function createEmptyMainMenuUIHandles(): MainMenuUIHandles {
         dailyTaskRedDot: null,
         galleryRedDot: null,
         dailyChallengeRedDot: null,
+        throneRaidRedDot: null,
         stageSelectRedDot: null,
         sidebarButton: null,
         startButton: null,
         endlessButton: null,
-        dailyChallengeButton: null
+        dailyChallengeButton: null,
+        throneRaidButton: null
     };
 }
 
@@ -435,47 +444,83 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
     );
     host.createLabel(nextStage.node, '›', 0, 2, 40, THEME.HIGHLIGHT_GOLD, 2);
 
-    // 6. 主次行动按钮区
+    // 6. 主次行动按钮区（快捷模式栏：每日挑战 / 无尽守城 / 王座讨伐）
     const endlessUnlocked = save.maxCompletedStage >= ENDLESS_UNLOCK_STAGE;
     const dailyUnlocked = save.maxCompletedStage >= DAILY_CHALLENGE_UNLOCK_STAGE;
-    const hasShortcutRow = endlessUnlocked || dailyUnlocked;
-    if (dailyUnlocked) {
-        const dailyX = endlessUnlocked ? -156 : 0;
-        const dailyW = endlessUnlocked ? 288 : 360;
-        handles.dailyChallengeButton = host.createStyledButton(
-            gameRoot, 'MenuDailyChallengeShortcut', dailyX, -304, dailyW, 84,
-            () => ctx.onStartDailyChallenge(),
-            THEME.ALLY_GREEN,
-            84,
-            'secondarySlate',
-            ctx.btnSecondarySlateSprite
-        );
-        const clearedToday = ctx.isDailyChallengeClearedToday();
-        host.createLabel(
-            handles.dailyChallengeButton.node,
-            clearedToday ? '每日挑战 · 今日已通关' : `每日挑战 · +${DAILY_CHALLENGE_REWARD_GOLD}金`,
-            0, 0, 16, THEME.TEXT_WARM_WHITE, 2
-        );
-        handles.dailyChallengeRedDot = ctx.createRedDot(handles.dailyChallengeButton.node, 'DailyChallengeDot', dailyW / 2 - 18, 28);
-        handles.dailyChallengeRedDot.active = !clearedToday;
-    }
-    if (endlessUnlocked) {
-        const endlessX = dailyUnlocked ? 156 : 0;
-        const endlessW = dailyUnlocked ? 288 : 360;
-        handles.endlessButton = host.createStyledButton(
-            gameRoot, 'MenuEndlessShortcut', endlessX, -304, endlessW, 84,
-            () => ctx.onStartEndless(),
-            THEME.GOLD_AMBER,
-            84,
-            'secondarySlate',
-            ctx.btnSecondarySlateSprite
-        );
-        host.createLabel(
-            handles.endlessButton.node,
-            `无尽守城 · 最高${save.highestEndlessWave}波`,
-            0, 0, 16, THEME.HIGHLIGHT_GOLD, 2
-        );
-    }
+    const throneUnlocked = ctx.isThroneRaidUnlocked();
+    const shortcutSlots: Array<'daily' | 'endless' | 'throne'> = [];
+    if (dailyUnlocked) shortcutSlots.push('daily');
+    if (endlessUnlocked) shortcutSlots.push('endless');
+    shortcutSlots.push('throne'); // 始终展示王座讨伐入口（未解锁时显示 15关解锁 提示）
+
+    const hasShortcutRow = shortcutSlots.length > 0;
+    const slotCount = shortcutSlots.length;
+    const slotGap = 16;
+    const slotW = slotCount === 3 ? 212 : slotCount === 2 ? 288 : 360;
+    const rowTotalW = slotCount * slotW + (slotCount - 1) * slotGap;
+
+    shortcutSlots.forEach((slotKey, idx) => {
+        const slotX = Math.round(-rowTotalW / 2 + slotW / 2 + idx * (slotW + slotGap));
+        if (slotKey === 'daily') {
+            handles.dailyChallengeButton = host.createStyledButton(
+                gameRoot, 'MenuDailyChallengeShortcut', slotX, -304, slotW, 84,
+                () => ctx.onStartDailyChallenge(),
+                THEME.ALLY_GREEN,
+                84,
+                'secondarySlate',
+                ctx.btnSecondarySlateSprite
+            );
+            const clearedToday = ctx.isDailyChallengeClearedToday();
+            const dText = slotCount === 3
+                ? (clearedToday ? '每日挑战\n今日已通关' : `每日挑战\n+${DAILY_CHALLENGE_REWARD_GOLD}金`)
+                : (clearedToday ? '每日挑战 · 今日已通关' : `每日挑战 · +${DAILY_CHALLENGE_REWARD_GOLD}金`);
+            const dLbl = host.createLabel(handles.dailyChallengeButton.node, dText, 0, 0, slotCount === 3 ? 15 : 16, THEME.TEXT_WARM_WHITE, 2);
+            dLbl.lineHeight = 20;
+            handles.dailyChallengeRedDot = ctx.createRedDot(handles.dailyChallengeButton.node, 'DailyChallengeDot', slotW / 2 - 18, 28);
+            handles.dailyChallengeRedDot.active = !clearedToday;
+        } else if (slotKey === 'endless') {
+            handles.endlessButton = host.createStyledButton(
+                gameRoot, 'MenuEndlessShortcut', slotX, -304, slotW, 84,
+                () => ctx.onStartEndless(),
+                THEME.GOLD_AMBER,
+                84,
+                'secondarySlate',
+                ctx.btnSecondarySlateSprite
+            );
+            const eText = slotCount === 3
+                ? `无尽守城\n最高${save.highestEndlessWave}波`
+                : `无尽守城 · 最高${save.highestEndlessWave}波`;
+            const eLbl = host.createLabel(handles.endlessButton.node, eText, 0, 0, slotCount === 3 ? 15 : 16, THEME.HIGHLIGHT_GOLD, 2);
+            eLbl.lineHeight = 20;
+        } else {
+            const kingTier = ctx.getThroneRaidTier();
+            const freeLeft = ctx.getThroneRaidFreeRemaining();
+            handles.throneRaidButton = host.createStyledButton(
+                gameRoot, 'MenuThroneRaidShortcut', slotX, -304, slotW, 84,
+                () => ctx.onOpenThroneRaid(),
+                throneUnlocked ? new Color(192, 96, 255, 255) : THEME.DISABLED_GRAY,
+                84,
+                'secondarySlate',
+                ctx.btnSecondarySlateSprite
+            );
+            const tText = throneUnlocked
+                ? (slotCount === 3 ? `王座讨伐\nLv.${kingTier} · 免费${freeLeft}` : `王座讨伐 · Lv.${kingTier}（免费${freeLeft}次）`)
+                : (slotCount === 3 ? `王座讨伐\n${THRONE_RAID_UNLOCK_STAGE}关解锁` : `王座讨伐 · ${THRONE_RAID_UNLOCK_STAGE}关解锁`);
+            const tLbl = host.createLabel(
+                handles.throneRaidButton.node,
+                tText,
+                0,
+                0,
+                slotCount === 3 ? 15 : 16,
+                throneUnlocked ? new Color(232, 168, 255, 255) : THEME.TEXT_WARM_GRAY,
+                2
+            );
+            tLbl.lineHeight = 20;
+            if (!throneUnlocked) host.setButtonState(handles.throneRaidButton, 'disabled');
+            handles.throneRaidRedDot = ctx.createRedDot(handles.throneRaidButton.node, 'ThroneRaidDot', slotW / 2 - 18, 28);
+            handles.throneRaidRedDot.active = throneUnlocked && freeLeft > 0;
+        }
+    });
 
     const startBtnY = hasShortcutRow ? -414 : -358;
     const startBtnH = hasShortcutRow ? 94 : 100;
@@ -627,6 +672,10 @@ export function refreshMainMenuUIView(ctx: MainMenuContext) {
                     ag.fillColor = new Color(skin.auraColor.r, skin.auraColor.g, skin.auraColor.b, 38);
                     ag.circle(0, 0, 132);
                     ag.fill();
+                    ag.strokeColor = new Color(skin.accentColor.r, skin.accentColor.g, skin.accentColor.b, 95);
+                    ag.lineWidth = 2;
+                    ag.circle(0, 0, 138);
+                    ag.stroke();
                     ag.strokeColor = new Color(skin.auraColor.r, skin.auraColor.g, skin.auraColor.b, 155);
                     ag.lineWidth = 4;
                     ag.circle(0, 0, 128);
@@ -657,5 +706,6 @@ export function refreshMainMenuUIView(ctx: MainMenuContext) {
     if (handles.dailyTaskRedDot) handles.dailyTaskRedDot.active = ctx.hasClaimableDailyTaskReward();
     if (handles.galleryRedDot) handles.galleryRedDot.active = ctx.hasClaimableAchievement();
     if (handles.dailyChallengeRedDot) handles.dailyChallengeRedDot.active = !ctx.isDailyChallengeClearedToday();
+    if (handles.throneRaidRedDot) handles.throneRaidRedDot.active = ctx.isThroneRaidUnlocked() && ctx.getThroneRaidFreeRemaining() > 0;
     if (handles.stageSelectRedDot) handles.stageSelectRedDot.active = ctx.hasClaimableStarChest();
 }

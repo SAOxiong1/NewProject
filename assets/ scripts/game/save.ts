@@ -2,7 +2,7 @@ import { sys } from 'cc';
 import { DAILY_AD_GOLD_LIMIT, DAILY_TASKS, ENEMY_TYPES, STAMINA_AD_LIMIT, STAMINA_MAX } from './config';
 import type { EnemyType, HeroId, HeroSkinId, SaveData, SkillType } from './types';
 
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 12;
 
 export const SAVE_MIGRATIONS: Partial<Record<number, (data: Partial<SaveData>) => Partial<SaveData>>> = {
     1: (data) => ({
@@ -102,6 +102,26 @@ export const SAVE_MIGRATIONS: Partial<Record<number, (data: Partial<SaveData>) =
         unlockedHeroes: ['knight'],
         heroShards: { warlord: 0 },
         totalAdsWatched: 0
+    }),
+    // v10 → v11：二倍速与自动走位的广告解锁次数
+    10: (data) => ({
+        ...data,
+        gameSpeedAdUnlockCount: Math.min(10, nonNegativeInteger(data.gameSpeedAdUnlockCount, 0)),
+        heroAutoMoveAdUnlockCount: Math.min(10, nonNegativeInteger(data.heroAutoMoveAdUnlockCount, 0))
+    }),
+    // v11 → v12：骷髅王（宿命加冕系统）跨局阶数与讨伐里程碑
+    11: (data) => ({
+        ...data,
+        skeletonKingTier: Math.max(1, nonNegativeInteger(data.skeletonKingTier, 1)),
+        skeletonKingMaxTier: nonNegativeInteger(data.skeletonKingMaxTier, 0),
+        skeletonKingMilestonesClaimed: Array.isArray(data.skeletonKingMilestonesClaimed)
+            ? data.skeletonKingMilestonesClaimed
+            : [],
+        dailyKingAttempts: nonNegativeInteger(data.dailyKingAttempts, 0),
+        dailyKingDate:
+            typeof data.dailyKingDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.dailyKingDate)
+                ? data.dailyKingDate
+                : undefined
     })
 };
 
@@ -254,6 +274,8 @@ export function loadSaveIntoTarget(
             warlord: nonNegativeInteger(rawShards.warlord, 0)
         };
         target.totalAdsWatched = nonNegativeInteger(parsed.totalAdsWatched, 0);
+        target.gameSpeedAdUnlockCount = Math.min(10, nonNegativeInteger(parsed.gameSpeedAdUnlockCount, 0));
+        target.heroAutoMoveAdUnlockCount = Math.min(10, nonNegativeInteger(parsed.heroAutoMoveAdUnlockCount, 0));
         const skin = parsed.equippedHeroSkin;
         target.equippedHeroSkin = (skin === 'paladin' || skin === 'shadow' || skin === 'inferno') ? skin : 'classic';
         target.healthLevel = Math.min(10, nonNegativeInteger(parsed.healthLevel, 0));
@@ -387,6 +409,20 @@ export function loadSaveIntoTarget(
             }
         }
         target.endlessRankHistory = endlessHistory.slice(0, 10);
+        target.skeletonKingTier = Math.max(1, nonNegativeInteger(parsed.skeletonKingTier, 1));
+        target.skeletonKingMaxTier = nonNegativeInteger(parsed.skeletonKingMaxTier, 0);
+        target.skeletonKingMilestonesClaimed = Array.isArray(parsed.skeletonKingMilestonesClaimed)
+            ? Array.from(new Set(
+                parsed.skeletonKingMilestonesClaimed.filter(
+                    (item): item is number => typeof item === 'number' && Number.isInteger(item) && item > 0
+                )
+            ))
+            : [];
+        target.dailyKingAttempts = nonNegativeInteger(parsed.dailyKingAttempts, 0);
+        target.dailyKingDate =
+            typeof parsed.dailyKingDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.dailyKingDate)
+                ? parsed.dailyKingDate
+                : undefined;
 
         return { preserveUnsupportedSave: false, needsWriteBack: needsMigration };
     } catch (e) {

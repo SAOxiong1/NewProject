@@ -145,6 +145,11 @@ export class RetroSound {
         this.playTone(125, 45, 0.14, 'triangle', 0.14);
     }
 
+    public playHit() {
+        this.playNoise(0.055, 980, 0.08);
+        this.playTone(180, 72, 0.07, 'triangle', 0.09);
+    }
+
     public playHeroVolley() {
         this.playTone(620, 880, 0.05, 'triangle', 0.075, 0);
         this.playTone(740, 1046, 0.05, 'triangle', 0.075, 0.045);
@@ -163,5 +168,12 @@ export class RetroSound {
         this.playTone(349, 330, 0.14, 'square', 0.1, 0.14);
         this.playTone(311, 294, 0.14, 'square', 0.1, 0.28);
         this.playTone(261, 196, 0.3, 'square', 0.12, 0.42);
+    }
+
+    public playKingRevive() {
+        this.playTone(110, 55, 0.45, 'sawtooth', 0.14, 0);
+        this.playTone(220, 440, 0.5, 'triangle', 0.12, 0.12);
+        this.playTone(330, 660, 0.45, 'sine', 0.1, 0.25);
+        this.playNoise(0.35, 900, 0.12, 0.2);
     }
 }

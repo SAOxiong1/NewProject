@@ -1,6 +1,7 @@
 import { Color, Graphics, Label, Node, Sprite, SpriteFrame, UIOpacity, UITransform } from 'cc';
 import {
     ACHIEVEMENTS,
+    BOSS_KILL_MILESTONES,
     ENEMY_CONFIG,
     ENEMY_GALLERY_HINTS,
     ENEMY_GALLERY_NAMES,
@@ -292,8 +293,9 @@ export function openGalleryModalView(ctx: GalleryModalContext) {
                 const unlocked = save.maxCompletedStage + 1 >= config.unlockStage;
                 const kills = save.enemyKills?.[type] ?? 0;
                 const claimedList = save.enemyMilestoneClaimed?.[type] ?? [];
-                const nextMilestone = ENEMY_KILL_MILESTONES.find((m) => !claimedList.includes(m.target));
-                const claimableMilestone = ENEMY_KILL_MILESTONES.find(
+                const milestones = type === 'skeletonKing' ? BOSS_KILL_MILESTONES : ENEMY_KILL_MILESTONES;
+                const nextMilestone = milestones.find((m) => !claimedList.includes(m.target));
+                const claimableMilestone = milestones.find(
                     (m) => kills >= m.target && !claimedList.includes(m.target)
                 );
                 const bonusPct = ctx.getEnemyBonusPct(type);
@@ -666,7 +668,8 @@ export function openGalleryModalView(ctx: GalleryModalContext) {
             enemyDot.active = ENEMY_TYPES.some((type) => {
                 const kills = save.enemyKills?.[type] ?? 0;
                 const claimedList = save.enemyMilestoneClaimed?.[type] ?? [];
-                return ENEMY_KILL_MILESTONES.some((m) => kills >= m.target && !claimedList.includes(m.target));
+                const milestones = type === 'skeletonKing' ? BOSS_KILL_MILESTONES : ENEMY_KILL_MILESTONES;
+                return milestones.some((m) => kills >= m.target && !claimedList.includes(m.target));
             });
         }
         if (achievementDot) {

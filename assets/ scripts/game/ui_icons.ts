@@ -10,7 +10,8 @@ export function soldierGlow(type: SoldierType): Color {
         spearman: new Color(112, 203, 234),
         heavy: new Color(173, 184, 202),
         healer: new Color(132, 239, 154),
-        knight: new Color(245, 180, 77)
+        knight: new Color(245, 180, 77),
+        giant: new Color(218, 168, 88)
     };
     return colors[type];
 }
@@ -196,6 +197,15 @@ export function drawSoldierIcon(node: Node, type: SoldierType) {
         g.stroke();
         drawIconStar(g, 8, -4, 8, 3.2, new Color(143, 239, 167));
         fillIconPolygon(g, new Color(226, 255, 196), [[-1, 1], [2, 1], [2, 5], [6, 5], [6, 8], [2, 8], [2, 12], [-1, 12], [-1, 8], [-5, 8], [-5, 5], [-1, 5]]);
+    } else if (type === 'giant') {
+        // 圣殿巨像：符文战锤 + 圣冠重甲剪影
+        strokeIconPath(g, new Color(186, 144, 78), 3.4, [[-12, -13], [6, 5]]);
+        fillIconPolygon(g, new Color(152, 162, 174), [[-2, 13], [11, 0], [17, 6], [4, 18]]);
+        strokeIconPath(g, new Color(245, 208, 118), 1.8, [[-2, 13], [11, 0], [17, 6], [4, 18], [-2, 13]]);
+        g.fillColor = new Color(255, 224, 118);
+        g.circle(8, 9, 2.4);
+        g.fill();
+        fillIconPolygon(g, new Color(178, 56, 56), [[-15, -4], [-7, -12], [-4, -5], [-10, 2]]);
     } else {
         fillIconPolygon(g, new Color(173, 53, 56), [[-12, -9], [-18, -16], [-7, -13], [-3, -8], [3, -8], [7, -13], [18, -16], [12, -7], [8, -3], [8, 11], [0, 16], [-8, 11], [-8, -3]]);
         strokeIconPath(g, new Color(246, 209, 113), 1.6, [[-12, -9], [-18, -16], [-7, -13], [-3, -8], [3, -8], [7, -13], [18, -16], [12, -7]]);

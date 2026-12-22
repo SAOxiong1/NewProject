@@ -15,6 +15,7 @@ import type {
     EndlessAffixType,
     DailyBonusAffixType,
     AchievementMetric,
+    SkeletonKingAffix,
     ButtonState,
     ModalType,
     AttackAnimStyle,
@@ -47,6 +48,10 @@ import {
     BLADE_UNLOCK_COST,
     HAMMER_UNLOCK_COST,
     DAILY_CHALLENGE_UNLOCK_STAGE,
+    THRONE_RAID_UNLOCK_STAGE,
+    THRONE_RAID_FREE_DAILY_LIMIT,
+    THRONE_RAID_AD_DAILY_LIMIT,
+    THRONE_RAID_HONOR_REWARD,
     DAILY_CHALLENGE_WAVES,
     DAILY_CHALLENGE_REWARD_GOLD,
     DAILY_CHALLENGE_HONOR_REWARD,
@@ -60,7 +65,11 @@ import {
     ACHIEVEMENTS,
     THEME,
     ENEMY_TYPES,
+    BOSS_KILL_MILESTONES,
     ENEMY_KILL_MILESTONES,
+    SKELETON_KING_AFFIX_LABELS,
+    SKELETON_KING_AFFIX_POOL,
+    SKELETON_KING_MILESTONES,
     ENEMY_CONFIG,
     ENEMY_GALLERY_NAMES,
     ENEMY_GALLERY_HINTS,
@@ -135,6 +144,7 @@ import {
     openDailyTasksModalView,
     openStageSelectModalView,
     openDailyChallengeModalView,
+    openThroneRaidModalView,
     openHeroSkinsModalView
 } from './game/ui_modals';
 import { openGalleryModalView } from './game/ui_gallery';
@@ -158,7 +168,8 @@ import {
     isBossWave,
     getWaveSpawnTotal,
     getEnemySpawnInterval,
-    computeEnemyScaledStats
+    computeEnemyScaledStats,
+    getSkeletonKingEvolution
 } from './game/wave_system';
 import {
     hasRoguelikeResonance as checkRoguelikeResonance,
@@ -322,6 +333,18 @@ export class GamePrototype extends Component {
     @property({ type: [SpriteFrame], tooltip: '圆桌骑士攻击序列帧 (round_table_knight_attack_0..3)' })
     public roundTableKnightAttackFrames: SpriteFrame[] = [];
 
+    @property({ type: SpriteFrame, tooltip: '圣殿巨像贴图 (temple_giant.png)' })
+    public templeGiantSprite: SpriteFrame | null = null;
+
+    @property({ type: [SpriteFrame], tooltip: '圣殿巨像走路序列帧 (temple_giant_walk_0..3)' })
+    public templeGiantWalkFrames: SpriteFrame[] = [];
+
+    @property({ type: [SpriteFrame], tooltip: '圣殿巨像攻击序列帧 (temple_giant_attack_0..3)' })
+    public templeGiantAttackFrames: SpriteFrame[] = [];
+
+    @property({ type: SpriteFrame, tooltip: '骸骨巨像贴图 (bone_giant.png)' })
+    public boneGiantSprite: SpriteFrame | null = null;
+
     @property({ type: SpriteFrame, tooltip: '散弹轰击技能图标 (skill_shotgun_blast.png)' })
     public skillShotgunBlastSprite: SpriteFrame | null = null;
 
@@ -389,7 +412,9 @@ export class GamePrototype extends Component {
     private readonly HERO_KNOCKBACK_COOLDOWN = 0.10;
     private readonly HERO_MIN_X = this.GATE_X + 60;
     private readonly HERO_MAX_X = ENEMY_SPAWN_X - 80;
-    private readonly HERO_UPGRADE_COSTS = [30, 55, 85, 120];
+    private readonly LATE_STAGE_CAMP_LIMIT_X = ENEMY_SPAWN_X - 720;
+    private readonly MAX_ACTIVE_SOLDIERS = 24;
+    private readonly HERO_UPGRADE_COSTS = [30, 55, 85, 120, 165, 220, 285, 360, 445];
     private readonly SAVE_KEY = 'helms-deep-progression-v1';
     private readonly STAGE_NAMES = [
         '西谷哨塔', '圣盔谷外墙', '深谷巡逻', '号角堡前哨', '圣盔谷攻城',
@@ -399,9 +424,15 @@ export class GamePrototype extends Component {
         '北境边墙', '骑士之誓', '烈焰前线', '最后守望', '炎魔攻城',
         '破晓高地', '王者归来', '暗影之门', '圣盔谷终局', '中土决战'
     ];
+
+    private getHeroMaxX(): number {
+        return this.endlessMode || this.currentStage >= 15
+            ? Math.min(this.HERO_MAX_X, this.LATE_STAGE_CAMP_LIMIT_X)
+            : this.HERO_MAX_X;
+    }
     // 统一配置：需通关第几关解锁（0 表示开局自带）
     private readonly SOLDIER_UNLOCK_STAGE: Record<SoldierType, number> = {
-        infantry: 0, archer: 1, spearman: 2, heavy: 5, healer: 9, knight: 14
+        infantry: 0, archer: 1, spearman: 2, heavy: 5, healer: 9, knight: 14, giant: 18
     };
     private readonly SKILL_UNLOCK_STAGE: Partial<Record<SkillType, number>> = {
         shotgunBlast: 0, arrowRain: 2, randomSummon: 5, iceRing: 6, kingHorn: 12
@@ -440,7 +471,8 @@ export class GamePrototype extends Component {
         spearman: { name: '长枪兵', cost: 15, hp: 132, damage: 32, range: 82, speed: 58, cooldown: 0.92, color: new Color(96, 158, 198), unlockStage: 2 },
         heavy: { name: '重甲兵', cost: 25, hp: 285, damage: 38, range: 62, speed: 42, cooldown: 1.1, color: new Color(148, 154, 166), unlockStage: 5 },
         healer: { name: '治疗术师', cost: 35, hp: 92, damage: 0, range: 190, speed: 48, cooldown: 1.65, color: new Color(92, 186, 148), unlockStage: 9 },
-        knight: { name: '圆桌骑士', cost: 50, hp: 390, damage: 66, range: 72, speed: 96, cooldown: 1.05, color: new Color(224, 178, 86), unlockStage: 14 }
+        knight: { name: '圆桌骑士', cost: 50, hp: 390, damage: 66, range: 72, speed: 96, cooldown: 1.05, color: new Color(224, 178, 86), unlockStage: 14 },
+        giant: { name: '圣殿巨像', cost: 75, hp: 720, damage: 95, range: 88, speed: 30, cooldown: 1.85, color: new Color(218, 168, 88), unlockStage: 18 }
     };
 
     private readonly UNIT_DISPLAY_SCALES: Record<'hero' | 'heroBlade' | SoldierType, number> = {
@@ -451,7 +483,8 @@ export class GamePrototype extends Component {
         spearman: 1.08,
         heavy: 1.12,
         healer: 1.10,
-        knight: 1.16
+        knight: 1.16,
+        giant: 1.42
     };
     private readonly WALK_PROFILES: Record<'hero' | SoldierType | EnemyType | 'boss', WalkAnimProfile> = {
         hero:     { leanAngle: 3.5 },
@@ -461,6 +494,7 @@ export class GamePrototype extends Component {
         heavy:    { leanAngle: 2.5 },
         healer:   { leanAngle: 2.2 },
         knight:   { leanAngle: 3.7 },
+        giant:    { leanAngle: 1.6 },
         club:     { leanAngle: 3.4 },
         spear:    { leanAngle: 3.3 },
         swordShield: { leanAngle: 2.5 },
@@ -471,6 +505,8 @@ export class GamePrototype extends Component {
         drum:     { leanAngle: 2.3 },
         necromancer: { leanAngle: 2.0 },
         siegeCart: { leanAngle: 0.6 },
+        boneGiant: { leanAngle: 1.4 },
+        skeletonKing: { leanAngle: 1.8 },
         boss:     { leanAngle: 2.5 }
     };
     private readonly FOOT_DUST_INTERVAL = 0.24;
@@ -522,6 +558,8 @@ export class GamePrototype extends Component {
         honorPoints: 0,
         totalResonances: 0,
         totalBossKills: 0,
+        gameSpeedAdUnlockCount: 0,
+        heroAutoMoveAdUnlockCount: 0,
         achievementClaimed: [],
         tutorialDone: false,
         stageStars: {},
@@ -552,6 +590,8 @@ export class GamePrototype extends Component {
     private roguelikeRerollUsed = false;
     private endlessAffixes: EndlessAffixType[] = [];
     private dailyChallengeMode = false;
+    private throneRaidMode = false;
+    private throneRaidTier = 1;
     private dailyBonusAffix: DailyBonusAffixType | null = null;
     private endlessReviveAdUsed = false;
     private endlessSettledGold = 0;
@@ -570,16 +610,18 @@ export class GamePrototype extends Component {
     private sceneMode: 'menu' | 'battle' = 'menu';
     private wave = 0;
     private waveTimer = 2;
-    private previewedWave = -1;
     private spawnTimer = 0;
     private waveRemaining = 0;
     private waveSpawnTotal = 0;
     private waveActive = false;
     private bossWave = false;
     private endlessMode = false;
+    private endlessKingCount = 0;
+    private kingPressureTimer = 0;
     private currentStage = 1;
     private weapon: WeaponType = 'shotgun';
     private heroAutoMove = false;
+    private heroAutoMoveSessionUnlocked = false;
     private heroDeaths = 0;
     private heroUltCd = 0;
     private paladinShieldTimer = 0;
@@ -609,6 +651,7 @@ export class GamePrototype extends Component {
     private modalButtonStates = new Map<Button, boolean>();
     private get modalOpen(): boolean { return this.modalStack.length > 0; }
     private gameSpeed: 1 | 2 = 1;
+    private gameSpeedSessionUnlocked = false;
     private speedButton: UIButtonHandle | null = null;
     private speedToggleLabel: Label | null = null;
     private heroAutoMoveButton: UIButtonHandle | null = null;
@@ -616,6 +659,9 @@ export class GamePrototype extends Component {
     private autoCastSkill = false;
     private autoCastSkillButton: UIButtonHandle | null = null;
     private autoCastSkillLabel: Label | null = null;
+    private tauntActivated = false;
+    private tauntButton: UIButtonHandle | null = null;
+    private tauntLabel: Label | null = null;
     private autoCastCheckTimer = 0;
     private holdSummonType: SoldierType | null = null;
     private holdSummonDelay = 0;
@@ -681,8 +727,6 @@ export class GamePrototype extends Component {
     private gateBar!: Node;
     private upgradeLabel!: Label;
     private upgradeButton: UIButtonHandle | null = null;
-    private weaponLabel!: Label;
-    private weaponButton: UIButtonHandle | null = null;
     private skillLabels: Label[] = [];
     private skillButtons: UIButtonHandle[] = [];
     private skillCooldownBars: Node[] = [];
@@ -705,7 +749,6 @@ export class GamePrototype extends Component {
     private soldierCostLabels: Partial<Record<SoldierType, Label>> = {};
     private soldierButtons: Partial<Record<SoldierType, UIButtonHandle>> = {};
     private campHandles: CampUIHandles = createEmptyCampUIHandles();
-    private weaponIconNode: Node | null = null;
     private labelBaseColors = new WeakMap<Label, Color>();
     private shakeTrauma = 0;
     private shakeTime = 0;
@@ -1701,6 +1744,9 @@ export class GamePrototype extends Component {
             hasClaimableAchievement: () => this.hasClaimableAchievement(),
             hasClaimableStarChest: () => this.hasClaimableStarChest(),
             isDailyChallengeClearedToday: () => this.isDailyChallengeClearedToday() && !this.hasClaimableDailyWeekChest(),
+            isThroneRaidUnlocked: () => this.isThroneRaidUnlocked(),
+            getThroneRaidFreeRemaining: () => this.getThroneRaidRemainingInfo().freeRemaining,
+            getThroneRaidTier: () => Math.max(1, this.save.skeletonKingTier ?? 1),
             resetDailyTasksIfNeeded: () => this.resetDailyTasksIfNeeded(),
             resetDailyAdGoldIfNeeded: () => this.resetDailyAdGoldIfNeeded(),
             savePersistentData: () => this.savePersistentData(),
@@ -1713,6 +1759,7 @@ export class GamePrototype extends Component {
             onChangeStage: (dir) => this.changeMenuStage(dir),
             onStartEndless: () => this.startEndless(),
             onStartDailyChallenge: () => this.startDailyChallenge(),
+            onOpenThroneRaid: () => this.openThroneRaidModal(),
             onStartCampaign: (stage) => this.startCampaign(stage),
             onOpenCamp: () => this.openCamp(),
             onOpenDailyTasks: () => this.openDailyTasksModal(),
@@ -1841,18 +1888,22 @@ export class GamePrototype extends Component {
         this.gateBufferHp = this.gateMaxHp;
         this.isGameOver = false;
         this.isVictoryResult = false;
+        this.gameSpeed = 1;
+        this.gameSpeedSessionUnlocked = false;
+        this.heroAutoMoveSessionUnlocked = false;
         this.stageDoubleRewardUsed = false;
         this.reviveAdUsed = false;
         this.endlessSettledGold = 0;
         this.endlessRunHistoryEntry = null;
         this.wave = 0;
         this.waveTimer = 1.8;
-        this.previewedWave = -1;
         this.spawnTimer = 0;
         this.waveRemaining = 0;
         this.waveSpawnTotal = 0;
         this.waveActive = false;
         this.bossWave = false;
+        this.endlessKingCount = 0;
+        this.kingPressureTimer = 0;
         this.modalStack = [];
         this.modalButtonStates.clear();
         this.modalNode = null;
@@ -1863,8 +1914,11 @@ export class GamePrototype extends Component {
         this.heroDeaths = 0;
         this.heroUltCd = 0;
         this.paladinShieldTimer = 0;
+        this.tauntActivated = false;
         this.heroUltButton = null;
         this.heroUltLabel = null;
+        this.tauntButton = null;
+        this.tauntLabel = null;
         this.heroManualOverrideTimer = 0;
         this.heroCombatStance = 'ranged';
         this.skillLoadout = [this.save.skillLoadout[0], this.save.skillLoadout[1]];
@@ -1907,7 +1961,6 @@ export class GamePrototype extends Component {
         this.soldierCostLabels = {};
         this.soldierButtons = {};
         this.upgradeButton = null;
-        this.weaponButton = null;
         this.speedButton = null;
         this.speedToggleLabel = null;
         this.heroAutoMoveButton = null;
@@ -1926,7 +1979,6 @@ export class GamePrototype extends Component {
         this.skillCooldownBars = [];
         this.resultNextBtnHandle = null;
         this.campHandles = createEmptyCampUIHandles();
-        this.weaponIconNode = null;
         this.skillIconNodes = [];
         this.menuHandles = createEmptyMainMenuUIHandles();
         this.adToastNode = null;
@@ -2169,6 +2221,7 @@ export class GamePrototype extends Component {
         const node = this.createNode(this.world, 'Hero', this.HERO_MIN_X, this.LANE_Y);
         const body = this.createNode(node, 'HeroBody');
         this.createNode(body, 'HeroAura').addComponent(Graphics);
+        this.createNode(body, 'HeroSkinOverlay', 0, -24).addComponent(Graphics);
         const spriteNode = this.createNode(body, 'HeroSprite', 0, -24);
         const spriteTrans = spriteNode.addComponent(UITransform);
         spriteTrans.setContentSize(76, 76);
@@ -2501,7 +2554,8 @@ export class GamePrototype extends Component {
 
     private dropHeroShardIfNeeded(enemy: EnemyData) {
         if (this.isHeroUnlocked('warlord')) return;
-        if (!enemy.boss && !(enemy.elite && Math.random() < 0.25)) return;
+        const eliteShardChance = this.endlessMode ? 0.08 : 0.12;
+        if (!enemy.boss && !(enemy.elite && Math.random() < eliteShardChance)) return;
         const gain = enemy.boss ? 2 : 1;
         if (!this.save.heroShards) this.save.heroShards = { warlord: 0 };
         const next = (this.save.heroShards.warlord ?? 0) + gain;
@@ -2582,6 +2636,85 @@ export class GamePrototype extends Component {
                 auraG.fillColor = new Color(skin.auraColor.r, skin.auraColor.g, skin.auraColor.b, this.hero.reviveTimer > 0 ? 18 : 42);
                 auraG.circle(0, -9, 27);
                 auraG.fill();
+            }
+            if (skin.id === 'paladin') {
+                auraG.strokeColor = new Color(skin.accentColor.r, skin.accentColor.g, skin.accentColor.b, alpha);
+                auraG.lineWidth = 2;
+                auraG.circle(0, -9, 31);
+                auraG.stroke();
+            } else if (skin.id === 'shadow') {
+                auraG.strokeColor = new Color(skin.accentColor.r, skin.accentColor.g, skin.accentColor.b, alpha);
+                auraG.lineWidth = 2;
+                auraG.arc(0, -9, 31, -1.15, 1.15, false);
+                auraG.stroke();
+            } else if (skin.id === 'inferno') {
+                auraG.strokeColor = new Color(skin.accentColor.r, skin.accentColor.g, skin.accentColor.b, alpha);
+                auraG.lineWidth = 2;
+                auraG.circle(0, -9, 30);
+                auraG.stroke();
+            }
+        }
+
+        const overlayNode = this.hero.body.getChildByName('HeroSkinOverlay');
+        const overlayG = overlayNode?.getComponent(Graphics);
+        if (overlayG) {
+            overlayG.clear();
+            const alpha = this.hero.reviveTimer > 0 ? 90 : 255;
+            overlayG.fillColor = new Color(skin.accentColor.r, skin.accentColor.g, skin.accentColor.b, alpha);
+            overlayG.strokeColor = new Color(skin.auraColor.r, skin.auraColor.g, skin.auraColor.b, alpha);
+            overlayG.lineWidth = 2.5;
+            if (skin.id === 'paladin') {
+                overlayG.moveTo(-22, 22);
+                overlayG.lineTo(-34, 12);
+                overlayG.lineTo(-25, 35);
+                overlayG.lineTo(-17, 27);
+                overlayG.close();
+                overlayG.fill();
+                overlayG.moveTo(22, 22);
+                overlayG.lineTo(34, 12);
+                overlayG.lineTo(25, 35);
+                overlayG.lineTo(17, 27);
+                overlayG.close();
+                overlayG.fill();
+                overlayG.moveTo(0, 20);
+                overlayG.lineTo(0, 34);
+                overlayG.moveTo(-7, 27);
+                overlayG.lineTo(7, 27);
+                overlayG.stroke();
+            } else if (skin.id === 'shadow') {
+                overlayG.moveTo(-19, 32);
+                overlayG.lineTo(-35, 20);
+                overlayG.lineTo(-27, 42);
+                overlayG.lineTo(-15, 38);
+                overlayG.close();
+                overlayG.fill();
+                overlayG.moveTo(19, 32);
+                overlayG.lineTo(35, 20);
+                overlayG.lineTo(27, 42);
+                overlayG.lineTo(15, 38);
+                overlayG.close();
+                overlayG.fill();
+                overlayG.arc(0, 31, 16, -1.1, 1.1, false);
+                overlayG.stroke();
+            } else if (skin.id === 'inferno') {
+                overlayG.moveTo(-20, 24);
+                overlayG.lineTo(-31, 5);
+                overlayG.lineTo(-24, 28);
+                overlayG.lineTo(-15, 16);
+                overlayG.close();
+                overlayG.fill();
+                overlayG.moveTo(20, 24);
+                overlayG.lineTo(31, 5);
+                overlayG.lineTo(24, 28);
+                overlayG.lineTo(15, 16);
+                overlayG.close();
+                overlayG.fill();
+                overlayG.moveTo(-12, 45);
+                overlayG.lineTo(-5, 30);
+                overlayG.lineTo(0, 47);
+                overlayG.lineTo(5, 30);
+                overlayG.lineTo(12, 45);
+                overlayG.stroke();
             }
         }
 
@@ -2826,22 +2959,8 @@ export class GamePrototype extends Component {
         this.progressBar = this.createNode(topPanel, 'StageProgress', 0, -15);
         this.progressBar.addComponent(UITransform).setContentSize(356, 12);
 
-        const campBtn = this.createStyledButton(
-            topHudLayout, 'CampButton', 72, 35, 78, 64,
-            () => this.openCamp(), undefined, 84, 'secondarySlate', undefined, 'btn_square_icon'
-        );
-        const campLabel = this.createLabel(campBtn.node, '营地\n武器库', 0, 0, 14, THEME.TEXT_WARM_WHITE);
-        campLabel.lineHeight = 17;
-
-        const stageBtn = this.createStyledButton(
-            topHudLayout, 'StageSelectButton', 156, 35, 78, 64,
-            () => this.openStageSelect(), undefined, 84, 'secondarySlate', undefined, 'btn_square_icon'
-        );
-        const stageLabel = this.createLabel(stageBtn.node, '选关\n极限', 0, 0, 14, THEME.TEXT_WARM_WHITE);
-        stageLabel.lineHeight = 17;
-
         const pauseBtn = this.createStyledButton(
-            topHudLayout, 'PauseButton', 240, 35, 78, 64,
+            topHudLayout, 'PauseButton', 156, 35, 78, 64,
             () => this.openPauseModal(), undefined, 84, 'secondarySlate', undefined, 'btn_square_icon'
         );
         const pauseIcon = this.createNode(pauseBtn.node, 'PauseGlyph', 0, 10);
@@ -2856,7 +2975,7 @@ export class GamePrototype extends Component {
         this.speedButton = this.createStyledButton(
             topHudLayout,
             'GameSpeedButton',
-            320,
+            240,
             35,
             66,
             64,
@@ -3019,6 +3138,29 @@ export class GamePrototype extends Component {
         this.autoCastSkillLabel.overflow = Label.Overflow.SHRINK;
         this.refreshAutoCastSkillToggle();
 
+        this.tauntButton = this.createStyledButton(
+            topHudLayout,
+            'EnemyTauntButton',
+            296,
+            -86,
+            96,
+            46,
+            () => this.activateEnemyTaunt(),
+            THEME.ENEMY_RED
+        );
+        this.tauntLabel = this.createLabel(
+            this.tauntButton.node,
+            '一键嘲讽',
+            0,
+            0,
+            13,
+            THEME.TEXT_WARM_WHITE
+        );
+        this.tauntLabel.node.getComponent(UITransform)!.setContentSize(88, 36);
+        this.tauntLabel.enableWrapText = false;
+        this.tauntLabel.overflow = Label.Overflow.SHRINK;
+        this.refreshEnemyTauntButton();
+
         // 战斗内移除侧边栏福利按钮，释放中间战场视野（主界面保留入口）
         this.sidebarEntryButton = null;
 
@@ -3119,7 +3261,7 @@ export class GamePrototype extends Component {
         this.upgradeButton = this.createStyledButton(
             bottomDockLayout,
             'UpgradeButton',
-            -171,
+            0,
             108,
             326,
             70,
@@ -3131,33 +3273,6 @@ export class GamePrototype extends Component {
             'btn_battle_card'
         );
         this.upgradeLabel = this.createLabel(this.upgradeButton.node, '', 0, 0, 16, THEME.TEXT_WARM_WHITE);
-
-        this.weaponButton = this.createStyledButton(
-            bottomDockLayout,
-            'WeaponStatusPanel',
-            171,
-            108,
-            326,
-            70,
-            () => this.toggleWeapon(),
-            THEME.SILVER_BLUE,
-            84,
-            'default',
-            undefined,
-            'btn_battle_card'
-        );
-        // 缩放仅作用于视觉层，保持根节点点击热区在连点/高频攻击期间恒定不变
-        this.weaponButton.button.target = this.weaponButton.bodyLayer;
-        this.weaponButton.button.zoomScale = 0.95;
-        const weaponHitGraphics = this.weaponButton.node.getComponent(Graphics) || this.weaponButton.node.addComponent(Graphics);
-        weaponHitGraphics.clear();
-        weaponHitGraphics.fillColor = new Color(255, 255, 255, 1);
-        weaponHitGraphics.roundRect(-163, -35, 326, 70, 10);
-        weaponHitGraphics.fill();
-        this.weaponIconNode = this.createNode(this.weaponButton.node, 'WeaponStateIcon', -122, 0);
-        this.drawWeaponStateIcon(this.weaponIconNode, this.weapon);
-        this.weaponLabel = this.createLabel(this.weaponButton.node, '', 22, 4, 14, THEME.TEXT_WARM_WHITE);
-        this.weaponLabel.node.getComponent(UITransform)!.setContentSize(230, 56);
 
         this.skillLabels = [];
         this.skillIconNodes = [];
@@ -3285,6 +3400,9 @@ export class GamePrototype extends Component {
     }
 
     private returnToMainMenu() {
+        if (this.endlessMode && !this.isGameOver) {
+            this.settleEndlessRun();
+        }
         this.sceneMode = 'menu';
         this.sfxLastPlayedAt.clear();
         this.resetRunUpgrades();
@@ -3514,7 +3632,9 @@ export class GamePrototype extends Component {
                 imp: this.skeletonImpSprite,
                 drum: this.skeletonDrumSprite,
                 necromancer: this.skeletonDrumSprite,
-                siegeCart: null
+                siegeCart: null,
+                boneGiant: this.boneGiantSprite || this.animFramesMap.get('bone_giant_walk')?.[0] || null,
+                skeletonKing: this.boneGiantSprite || this.animFramesMap.get('bone_giant_walk')?.[0] || null
             },
             fallbackOrcSprite: this.orcSprite,
             fallbackTrollSprite: this.trollSprite,
@@ -3585,22 +3705,25 @@ export class GamePrototype extends Component {
         }
         if (metric === 'totalResonances') return this.save.totalResonances || 0;
         if (metric === 'totalBossKills') return this.save.totalBossKills || 0;
+        if (metric === 'skeletonKingMaxTier') return this.save.skeletonKingMaxTier || 0;
         if (metric === 'enemyMilestonesCount') {
             let count = 0;
             const record = this.save.enemyMilestoneClaimed || {};
             for (const type of ENEMY_TYPES) {
+                if (type === 'skeletonKing') continue;
                 count += (record[type] || []).length;
             }
             return count;
         }
-        const soldierTypes: SoldierType[] = ['infantry', 'archer', 'spearman', 'heavy', 'healer', 'knight'];
+        const soldierTypes: SoldierType[] = ['infantry', 'archer', 'spearman', 'heavy', 'healer', 'knight', 'giant'];
         return soldierTypes.filter((type) => this.isSoldierUnlocked(type)).length;
     }
 
     private getEnemyMilestoneBonusPct(type: EnemyType): number {
         const claimed = this.save.enemyMilestoneClaimed?.[type] ?? [];
+        const milestones = type === 'skeletonKing' ? BOSS_KILL_MILESTONES : ENEMY_KILL_MILESTONES;
         let bonusPct = 0;
-        for (const m of ENEMY_KILL_MILESTONES) {
+        for (const m of milestones) {
             if (claimed.includes(m.target)) {
                 bonusPct = Math.max(bonusPct, m.bonusPct);
             }
@@ -3612,7 +3735,8 @@ export class GamePrototype extends Component {
         return ENEMY_TYPES.some((type) => {
             const kills = this.save.enemyKills?.[type] ?? 0;
             const claimed = this.save.enemyMilestoneClaimed?.[type] ?? [];
-            return ENEMY_KILL_MILESTONES.some((m) => kills >= m.target && !claimed.includes(m.target));
+            const milestones = type === 'skeletonKing' ? BOSS_KILL_MILESTONES : ENEMY_KILL_MILESTONES;
+            return milestones.some((m) => kills >= m.target && !claimed.includes(m.target));
         });
     }
 
@@ -3620,7 +3744,8 @@ export class GamePrototype extends Component {
         const kills = this.save.enemyKills?.[type] ?? 0;
         if (!this.save.enemyMilestoneClaimed) this.save.enemyMilestoneClaimed = {};
         const claimed = this.save.enemyMilestoneClaimed[type] ?? [];
-        const targetMilestone = ENEMY_KILL_MILESTONES.find((m) => kills >= m.target && !claimed.includes(m.target));
+        const milestones = type === 'skeletonKing' ? BOSS_KILL_MILESTONES : ENEMY_KILL_MILESTONES;
+        const targetMilestone = milestones.find((m) => kills >= m.target && !claimed.includes(m.target));
         if (!targetMilestone) return false;
         claimed.push(targetMilestone.target);
         this.save.enemyMilestoneClaimed[type] = claimed;
@@ -3803,21 +3928,19 @@ export class GamePrototype extends Component {
         const restartBtn = this.createStyledButton(panel, 'PauseRestart', 0, 48, 340, 76, () => this.safeInitGame(), THEME.GOLD_AMBER);
         this.createLabel(restartBtn.node, '重新开始本关', 0, 0, 19, THEME.TEXT_WARM_WHITE);
 
-        const campBtn = this.createStyledButton(panel, 'PauseCamp', 0, -49, 340, 76, () => this.openCamp(), THEME.BORDER_GOLD);
-        this.createLabel(campBtn.node, '营地 / 武器库', 0, 0, 19, THEME.TEXT_WARM_WHITE);
         const settingsBtn = this.createStyledButton(
             panel,
             'PauseSettings',
             0,
-            -146,
+            -49,
             340,
             76,
             () => this.openSettingsModal(),
             THEME.BORDER_GOLD
         );
         this.createLabel(settingsBtn.node, '设置', 0, 0, 19, THEME.TEXT_WARM_WHITE);
-        const home = this.createStyledButton(panel, 'PauseReturnToMenu', 0, -243, 340, 76, () => this.returnToMainMenu(), THEME.ENEMY_RED);
-        this.createLabel(home.node, '返回主界面', 0, 0, 19, THEME.TEXT_WARM_WHITE);
+        const home = this.createStyledButton(panel, 'PauseReturnToMenu', 0, -146, 340, 76, () => this.returnToMainMenu(), THEME.ENEMY_RED);
+        this.createLabel(home.node, this.endlessMode ? '结算离开' : '返回主界面', 0, 0, 19, THEME.TEXT_WARM_WHITE);
         this.setLayerRecursively(overlay);
     }
 
@@ -3918,10 +4041,7 @@ export class GamePrototype extends Component {
         this.save.equippedWeapon = target;
         this.weapon = target;
         this.playSfx('sfx_upgrade', { cooldown: 0.08, volume: 0.9, fallback: () => this.sound.playUpgrade() });
-        if (this.sceneMode === 'battle') {
-            this.syncHeroAfterWeaponChange();
-            this.refreshWeaponUI();
-        }
+        if (this.sceneMode === 'battle') this.syncHeroAfterWeaponChange();
         this.savePersistentData();
         this.refreshCampUI();
         this.refreshCurrencyUI('gold');
@@ -4190,6 +4310,7 @@ export class GamePrototype extends Component {
         this.currentStage = stage;
         this.endlessMode = false;
         this.dailyChallengeMode = false;
+        this.throneRaidMode = false;
         this.dailyBonusAffix = null;
         this.endlessAffixes = [];
         this.save.selectedStage = stage;
@@ -4208,6 +4329,7 @@ export class GamePrototype extends Component {
         this.currentStage = Math.max(5, Math.min(30, this.save.maxCompletedStage));
         this.endlessMode = true;
         this.dailyChallengeMode = false;
+        this.throneRaidMode = false;
         this.dailyBonusAffix = null;
         this.endlessAffixes = [];
         this.safeInitGame();
@@ -4276,10 +4398,104 @@ export class GamePrototype extends Component {
         this.currentStage = Math.max(5, Math.min(24, this.save.maxCompletedStage + 2));
         this.endlessMode = false;
         this.dailyChallengeMode = true;
+        this.throneRaidMode = false;
         this.endlessAffixes = [base];
         this.dailyBonusAffix = bonus;
         this.safeInitGame();
         this.showMessage(`今日词缀：${ENDLESS_AFFIXES[base].name} · ${DAILY_BONUS_AFFIXES[bonus].name}`, THEME.HIGHLIGHT_GOLD);
+    }
+
+    private isThroneRaidUnlocked(): boolean {
+        return this.save.maxCompletedStage >= THRONE_RAID_UNLOCK_STAGE;
+    }
+
+    private resetDailyKingAttemptsIfNeeded(): boolean {
+        const today = this.getLocalDateString();
+        if (this.save.dailyKingDate !== today) {
+            this.save.dailyKingDate = today;
+            this.save.dailyKingAttempts = 0;
+            return true;
+        }
+        return false;
+    }
+
+    private getThroneRaidRemainingInfo(): { used: number; freeRemaining: number; adRemaining: number } {
+        if (this.resetDailyKingAttemptsIfNeeded()) {
+            this.savePersistentData();
+        }
+        const used = Math.max(0, this.save.dailyKingAttempts ?? 0);
+        const freeRemaining = Math.max(0, THRONE_RAID_FREE_DAILY_LIMIT - used);
+        const totalLimit = THRONE_RAID_FREE_DAILY_LIMIT + THRONE_RAID_AD_DAILY_LIMIT;
+        const adRemaining = used >= THRONE_RAID_FREE_DAILY_LIMIT
+            ? Math.max(0, totalLimit - used)
+            : THRONE_RAID_AD_DAILY_LIMIT;
+        return { used, freeRemaining, adRemaining };
+    }
+
+    private openThroneRaidModal() {
+        if (!this.isThroneRaidUnlocked()) {
+            this.showMessage(`通关第 ${THRONE_RAID_UNLOCK_STAGE} 关后解锁王座讨伐`, new Color(255, 139, 91));
+            return;
+        }
+        const tier = Math.max(1, this.save.skeletonKingTier ?? 1);
+        const maxTier = Math.max(0, this.save.skeletonKingMaxTier ?? 0);
+        const evo = getSkeletonKingEvolution(tier);
+        const quota = this.getThroneRaidRemainingInfo();
+        const kingPref = this.getSkeletonKingAnimPrefix(tier);
+        const rawKingFrame = this.animFramesMap.get(`${kingPref}_walk`)?.[0] || this.getEnemyFrame('skeletonKing', true);
+        openThroneRaidModalView({
+            host: this.getModalHost(),
+            save: this.save,
+            tier,
+            maxTier,
+            evo,
+            kingSprite: rawKingFrame ? this.getCleanUnitFrame(rawKingFrame) : null,
+            freeRemaining: quota.freeRemaining,
+            adRemaining: quota.adRemaining,
+            isAdShowing: this.isRewardedVideoAdShowing,
+            equippedWeapon: this.save.equippedWeapon,
+            skillLoadout: this.save.skillLoadout,
+            skillNames: this.SKILL_NAMES,
+            onStartFreeRaid: () => this.launchThroneRaidBattle(false),
+            onWatchAdRaid: () => {
+                this.showRewardedVideoAd('王座讨伐追加 1 次', () => {
+                    this.launchThroneRaidBattle(true);
+                });
+            },
+            onOpenCamp: () => {
+                this.closeModal();
+                this.openCamp();
+            }
+        });
+    }
+
+    private launchThroneRaidBattle(fromAd: boolean) {
+        if (!this.isThroneRaidUnlocked()) {
+            this.showMessage(`通关第 ${THRONE_RAID_UNLOCK_STAGE} 关后解锁王座讨伐`, new Color(255, 139, 91));
+            return;
+        }
+        const quota = this.getThroneRaidRemainingInfo();
+        if (!fromAd && quota.freeRemaining <= 0) {
+            this.showMessage('今日免费讨伐次数已用完，可看广告追加', THEME.GOLD_AMBER);
+            return;
+        }
+        if (fromAd && quota.adRemaining <= 0) {
+            this.showMessage('今日王座讨伐次数已用完', THEME.TEXT_WARM_GRAY);
+            return;
+        }
+        this.save.dailyKingAttempts = (this.save.dailyKingAttempts ?? 0) + 1;
+        this.save.dailyKingDate = this.getLocalDateString();
+        this.savePersistentData();
+        this.sound.unlock();
+        this.closeModal();
+        this.throneRaidTier = Math.max(1, this.save.skeletonKingTier ?? 1);
+        this.currentStage = 30;
+        this.endlessMode = false;
+        this.dailyChallengeMode = false;
+        this.throneRaidMode = true;
+        this.endlessAffixes = [];
+        this.dailyBonusAffix = null;
+        this.safeInitGame();
     }
 
     private hasDailyBonusAffix(affix: DailyBonusAffixType): boolean {
@@ -4319,17 +4535,22 @@ export class GamePrototype extends Component {
     }
 
     private createSummonButtons(parent: Node) {
-        const types: SoldierType[] = ['infantry', 'archer', 'spearman', 'heavy', 'healer', 'knight'];
-        const xs = [-228, 0, 228];
+        const types: SoldierType[] = ['infantry', 'archer', 'spearman', 'heavy', 'healer', 'knight', 'giant'];
+        const topXs = [-252, -84, 84, 252];
+        const bottomXs = [-228, 0, 228];
         const ys = [-59, -153];
         types.forEach((type, index) => {
+            const isTopRow = index < 4;
+            const btnX = isTopRow ? topXs[index] : bottomXs[index - 4];
+            const btnY = isTopRow ? ys[0] : ys[1];
+            const btnW = isTopRow ? 160 : 212;
             const cfg = this.SOLDIER_CONFIG[type];
             const btn = this.createStyledButton(
                 parent,
                 `Summon_${type}`,
-                xs[index % 3],
-                ys[Math.floor(index / 3)],
-                212,
+                btnX,
+                btnY,
+                btnW,
                 84,
                 () => this.summon(type),
                 cfg.color,
@@ -4367,7 +4588,7 @@ export class GamePrototype extends Component {
             }
 
             const nameLabel = this.createLabel(btn.node, cfg.name, 0, -6, 14, THEME.TEXT_WARM_WHITE);
-            nameLabel.node.getComponent(UITransform)!.setContentSize(180, 24);
+            nameLabel.node.getComponent(UITransform)!.setContentSize(btnW - 14, 24);
             this.soldierButtonLabels[type] = nameLabel;
 
             this.drawCurrencyGlyph(btn.node, -32, -27, 'silver', 0.64);
@@ -4384,6 +4605,7 @@ export class GamePrototype extends Component {
         if (type === 'heavy') return this.heavyInfantrySprite;
         if (type === 'healer') return this.healingMageSprite || this.iceSprite;
         if (type === 'knight') return this.roundTableKnightSprite;
+        if (type === 'giant') return this.templeGiantSprite || this.animFramesMap.get('temple_giant_walk')?.[0] || null;
         return null;
     }
 
@@ -4399,6 +4621,12 @@ export class GamePrototype extends Component {
     private summon(type: SoldierType, free = false, silent = false) {
         if (this.isGameOver || (this.modalOpen && !free)) return;
         const cfg = this.SOLDIER_CONFIG[type];
+        if (this.soldiers.length >= this.MAX_ACTIVE_SOLDIERS) {
+            if (!silent) {
+                this.showMessage(`兵力已达上限（${this.MAX_ACTIVE_SOLDIERS}）`, new Color(255, 139, 91));
+            }
+            return;
+        }
         if (!free && !this.isSoldierUnlocked(type)) {
             if (!silent) {
                 this.showMessage(`通关第 ${this.SOLDIER_UNLOCK_STAGE[type]} 关解锁${cfg.name}`, new Color(255, 139, 91));
@@ -4445,7 +4673,7 @@ export class GamePrototype extends Component {
         this.drawBufferedBar(bar, 36, 6, scaledSoldierHp, scaledSoldierHp, scaledSoldierHp, THEME.ALLY_GREEN, THEME.BORDER_GOLD);
         const anim = this.createUnitAnim(
             body,
-            type === 'knight' || type === 'heavy' ? 24 : 20,
+            type === 'giant' || type === 'knight' || type === 'heavy' ? 24 : 20,
             this.WALK_PROFILES[type],
             -22
         );
@@ -4469,20 +4697,12 @@ export class GamePrototype extends Component {
         this.handleAudioUserInteraction();
         const pos = event.getUILocation();
         const local = this.world.getComponent(UITransform)!.convertToNodeSpaceAR(new Vec3(pos.x, pos.y, 0));
-        this.hero.targetX = Math.max(this.HERO_MIN_X, Math.min(this.HERO_MAX_X, local.x));
+        this.hero.targetX = Math.max(this.HERO_MIN_X, Math.min(this.getHeroMaxX(), local.x));
         if (Math.abs(this.hero.targetX - this.hero.x) > 2) {
             this.hero.facingRight = this.hero.targetX > this.hero.x;
         }
         if (this.heroAutoMove) {
-            const wasOverriding = this.heroManualOverrideTimer > 0;
             this.heroManualOverrideTimer = 2.5;
-            if (!wasOverriding) {
-                this.showMessage('临时手动走位，2.5秒后恢复自动', THEME.HIGHLIGHT_GOLD);
-            } else {
-                this.showMessage(this.hero.facingRight ? '英雄前进冲锋' : '英雄后撤', new Color(255, 224, 135));
-            }
-        } else {
-            this.showMessage(this.hero.facingRight ? '英雄前进冲锋' : '英雄后撤', new Color(255, 224, 135));
         }
         this.spawnMoveMarker(this.hero.targetX);
         if (this.tutorialStep === 1) {
@@ -4491,7 +4711,7 @@ export class GamePrototype extends Component {
     }
 
     private upgradeHero() {
-        if (this.isGameOver || this.modalOpen || this.hero.level >= 5) return;
+        if (this.isGameOver || this.modalOpen || this.hero.level >= this.getHeroUpgradeMaxLevel()) return;
         const cost = this.HERO_UPGRADE_COSTS[this.hero.level - 1];
         if (this.silver < cost) {
             this.showMessage('银锭不足', new Color(255, 125, 90));
@@ -4508,6 +4728,10 @@ export class GamePrototype extends Component {
         this.createShockwave();
         this.refreshCurrencyUI('silver');
         this.openRoguelikeUpgradeModal();
+    }
+
+    private getHeroUpgradeMaxLevel(): number {
+        return this.endlessMode ? 10 : 5;
     }
 
     private createShockwave() {
@@ -4721,22 +4945,6 @@ export class GamePrototype extends Component {
         this.drawHero();
     }
 
-    private toggleWeapon() {
-        if (this.isGameOver || this.modalOpen) return;
-        const unlocked = this.getUnlockedWeapons();
-        if (unlocked.length <= 1) {
-            this.showMessage('需在营地解锁烈焰大刀或雷霆战锤后才能切换', new Color(255, 211, 110));
-            return;
-        }
-        const nextIdx = (unlocked.indexOf(this.weapon) + 1) % unlocked.length;
-        this.weapon = unlocked[nextIdx];
-        this.save.equippedWeapon = this.weapon;
-        this.syncHeroAfterWeaponChange();
-        this.refreshWeaponUI();
-        this.savePersistentData();
-        this.showMessage(`${this.getWeaponDisplayName(this.weapon)}已装备`, this.weapon === 'hammer' ? THEME.SILVER_BLUE : new Color(255, 211, 110));
-    }
-
     private showSkillRangePreview(skill: SkillType | null) {
         if (!skill || this.isGameOver || this.modalOpen || !this.world?.isValid) return;
         if (!this.hero || this.hero.hp <= 0 || this.hero.reviveTimer > 0) return;
@@ -4918,16 +5126,7 @@ export class GamePrototype extends Component {
             this.showMessage('烈焰斩空波！', new Color(255, 137, 63));
         } else if (skill === 'randomSummon') {
             this.triggerUnitAttack(this.hero.anim, weaponCastStyle, 0.28, direction);
-            // 1. 在场全员回血 40%
-            this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + Math.round(this.hero.maxHp * 0.4));
-            this.drawHeroHp();
-            for (const soldier of this.soldiers) {
-                if (soldier.hp > 0) {
-                    soldier.hp = Math.min(soldier.maxHp, soldier.hp + Math.round(soldier.maxHp * 0.4));
-                    this.drawBufferedBar(soldier.bar, 36, 6, soldier.hp, soldier.bufferHp, soldier.maxHp, THEME.ALLY_GREEN, THEME.BORDER_GOLD);
-                }
-            }
-            // 2. 高波动随机数量：0只15% / 1-2只35% / 3-4只35% / 5只15%
+            // 高波动随机数量：0只15% / 1-2只35% / 3-4只35% / 5只15%
             const roll = Math.random();
             let summonCount = 0;
             if (roll < 0.15) summonCount = 0;
@@ -4935,25 +5134,24 @@ export class GamePrototype extends Component {
             else if (roll < 0.85) summonCount = 3 + Math.floor(Math.random() * 2);
             else summonCount = 5;
 
-            // 3. 仅从 4 种常规兵种随机搭配（不含圆桌骑士与治疗术师）
+            // 仅从 4 种常规兵种随机搭配（不含圆桌骑士与治疗术师）
             const pool: SoldierType[] = ['infantry', 'archer', 'spearman', 'heavy'];
             for (let i = 0; i < summonCount; i++) {
                 const pick = pool[Math.floor(Math.random() * pool.length)];
                 this.summon(pick, true, true);
             }
             this.duckBgm(0.8);
-            this.playSfx('sfx_heal', { fallback: () => this.sound.playUpgrade() });
             if (summonCount === 0) {
-                this.showMessage('灵魂召唤：拉完了！（全员回血40%，召唤 0 只）', THEME.ENEMY_RED);
+                this.showMessage('灵魂召唤：拉完了！（召唤 0 只）', THEME.ENEMY_RED);
             } else if (summonCount <= 2) {
-                this.showMessage(`灵魂召唤：一般！（全员回血40%，召唤 ${summonCount} 只）`, THEME.SILVER_BLUE);
+                this.showMessage(`灵魂召唤：一般！（召唤 ${summonCount} 只）`, THEME.SILVER_BLUE);
             } else if (summonCount <= 4) {
                 this.playSfx('sfx_skill_horn', { fallback: () => this.sound.playHeroVolley() });
-                this.showMessage(`灵魂召唤：夯爆了！（全员回血40%，召唤 ${summonCount} 只）`, THEME.GOLD_AMBER);
+                this.showMessage(`灵魂召唤：夯爆了！（召唤 ${summonCount} 只）`, THEME.GOLD_AMBER);
             } else {
                 this.playSfx('sfx_star_clear', { fallback: () => this.sound.playUpgrade() });
                 this.triggerScreenShake(0.65);
-                this.showMessage('灵魂召唤：天胡开局！（全员回血40%，召唤 5 只！）', THEME.HIGHLIGHT_GOLD);
+                this.showMessage('灵魂召唤：天胡开局！（召唤 5 只！）', THEME.HIGHLIGHT_GOLD);
             }
         } else {
             this.triggerUnitAttack(this.hero.anim, 'blade', 0.32, direction);
@@ -5135,10 +5333,12 @@ export class GamePrototype extends Component {
         const expiredCooldowns = this.expiredCooldownSet;
         activeCooldowns.clear();
         expiredCooldowns.clear();
+        if (this.kingPressureTimer > 0) this.kingPressureTimer = Math.max(0, this.kingPressureTimer - safeDt);
+        const skillCdRate = this.kingPressureTimer > 0 ? 0.8 : 1;
         for (const skill of GamePrototype.SKILL_KEYS) {
             const cooldown = this.skillCooldowns[skill];
             if (cooldown <= 0) continue;
-            const nextCooldown = Math.max(0, cooldown - safeDt);
+            const nextCooldown = Math.max(0, cooldown - safeDt * skillCdRate);
             this.skillCooldowns[skill] = nextCooldown;
             if (this.skillLoadout.includes(skill)) {
                 if (nextCooldown > 0) activeCooldowns.add(skill);
@@ -5185,6 +5385,7 @@ export class GamePrototype extends Component {
     }
 
     private wavesPerStage(): number {
+        if (this.throneRaidMode) return 1;
         return getWavesPerStage(this.currentStage, this.dailyChallengeMode);
     }
 
@@ -5220,18 +5421,37 @@ export class GamePrototype extends Component {
                 const eliteChance = this.eliteChanceForWave(this.wave);
                 const elite = boss || forceDailyElite || Math.random() < eliteChance;
                 void spawned;
-                this.createEnemy(elite, boss);
+                const isSkeletonKingWave = boss && (
+                    this.throneRaidMode ||
+                    (!this.endlessMode && !this.dailyChallengeMode && this.currentStage === 30) ||
+                    (this.endlessMode && this.wave % 10 === 0)
+                );
+                if (isSkeletonKingWave) {
+                    const kingTier = this.throneRaidMode
+                        ? this.throneRaidTier
+                        : this.endlessMode ? (this.endlessKingCount + 1) : 1;
+                    if (this.endlessMode) this.endlessKingCount = kingTier;
+                    this.createEnemy(true, true, 'skeletonKing', undefined, kingTier, false);
+                } else if (this.throneRaidMode) {
+                    const guardType: EnemyType = spawned % 2 === 0 ? 'swordShield' : 'archer';
+                    this.createEnemy(true, false, guardType);
+                } else {
+                    this.createEnemy(elite, boss);
+                }
                 this.waveRemaining--;
                 this.refreshStageProgressUI();
-                this.spawnTimer = getEnemySpawnInterval(this.currentStage, this.wave);
+                this.spawnTimer = this.throneRaidMode ? 0.9 : getEnemySpawnInterval(this.currentStage, this.wave);
                 if (boss) {
-                    const bossTitle = this.endlessMode
-                        ? `Boss 来袭：无尽第 ${this.wave} 波`
-                        : this.dailyChallengeMode
-                            ? `Boss 来袭：每日挑战第 ${this.wave} 波`
-                            : `Boss 来袭：第 ${this.currentStage} 关`;
-                    this.showMessage(bossTitle, THEME.ENEMY_RED);
-                    this.triggerScreenShake(0.9);
+                    const activeTier = this.throneRaidMode ? this.throneRaidTier : (this.endlessMode ? this.endlessKingCount : 1);
+                    const bossTitle = isSkeletonKingWave
+                        ? `⚠ 骷髅王降临 · ${getSkeletonKingEvolution(activeTier).title}`
+                        : this.endlessMode
+                            ? `Boss 来袭：无尽第 ${this.wave} 波`
+                            : this.dailyChallengeMode
+                                ? `Boss 来袭：每日挑战第 ${this.wave} 波`
+                                : `Boss 来袭：第 ${this.currentStage} 关`;
+                    this.showMessage(bossTitle, isSkeletonKingWave ? new Color(216, 112, 255) : THEME.ENEMY_RED);
+                    this.triggerScreenShake(isSkeletonKingWave ? 1.0 : 0.9);
                     this.duckBgm(1.0);
                     this.playSfx('sfx_boss_warn', { cooldown: 1.0, volume: 1.0 });
                 }
@@ -5244,32 +5464,16 @@ export class GamePrototype extends Component {
             return;
         }
 
-        const nextWave = this.wave + 1;
-        const nextBoss = isBossWave(this.currentStage, nextWave, this.endlessMode, this.dailyChallengeMode);
-        const eliteChance = this.eliteChanceForWave(nextWave);
-        if (
-            this.waveTimer > 0 &&
-            this.previewedWave !== nextWave &&
-            (nextBoss || eliteChance >= 0.35)
-        ) {
-            this.showMessage(
-                nextBoss
-                    ? `下一波 Boss 来袭！建议准备长枪兵或高爆发兵种`
-                    : `下一波精英约占 ${Math.round(eliteChance * 100)}%，建议准备长枪兵`,
-                nextBoss ? THEME.ENEMY_RED : THEME.HIGHLIGHT_GOLD
-            );
-            this.previewedWave = nextWave;
-        }
-
         this.waveTimer -= dt;
         if (this.waveTimer <= 0) {
             this.wave++;
             if (this.endlessMode && (this.wave === 1 || (this.wave - 1) % 3 === 0)) {
                 this.rollNextEndlessAffix();
             }
-            this.bossWave = isBossWave(this.currentStage, this.wave, this.endlessMode, this.dailyChallengeMode);
-            const rawTotal = getWaveSpawnTotal(this.currentStage, this.wave, this.endlessMode, this.dailyChallengeMode);
+            this.bossWave = this.throneRaidMode ? true : isBossWave(this.currentStage, this.wave, this.endlessMode, this.dailyChallengeMode);
+            const rawTotal = this.throneRaidMode ? 4 : getWaveSpawnTotal(this.currentStage, this.wave, this.endlessMode, this.dailyChallengeMode);
             this.waveSpawnTotal = this.hasDailyBonusAffix('rapidBarracks') ? Math.round(rawTotal * 1.3) : rawTotal;
+            if (this.tauntActivated) this.waveSpawnTotal *= 2;
             this.waveRemaining = this.waveSpawnTotal;
             this.spawnTimer = 0;
             this.waveActive = true;
@@ -5285,23 +5489,74 @@ export class GamePrototype extends Component {
 
     private toggleGameSpeed() {
         if (this.isGameOver || this.modalOpen) return;
+        if (!this.isBattleFeatureUnlocked('gameSpeed')) {
+            this.showRewardedVideoAd('二倍速本局解锁', () => this.unlockBattleFeatureFromAd('gameSpeed'));
+            return;
+        }
         this.gameSpeed = this.gameSpeed === 1 ? 2 : 1;
         this.refreshSpeedToggle();
     }
 
     private toggleHeroAutoMove() {
         if (this.isGameOver || this.modalOpen) return;
+        if (!this.isBattleFeatureUnlocked('heroAutoMove')) {
+            this.showRewardedVideoAd('自动走位本局解锁', () => this.unlockBattleFeatureFromAd('heroAutoMove'));
+            return;
+        }
         this.heroAutoMove = !this.heroAutoMove;
         this.heroManualOverrideTimer = 0;
         this.refreshHeroAutoMoveToggle();
     }
 
+    private isBattleFeatureUnlocked(feature: 'gameSpeed' | 'heroAutoMove'): boolean {
+        if (feature === 'gameSpeed') {
+            return this.gameSpeedSessionUnlocked || (this.save.gameSpeedAdUnlockCount ?? 0) >= 10;
+        }
+        return this.heroAutoMoveSessionUnlocked || (this.save.heroAutoMoveAdUnlockCount ?? 0) >= 10;
+    }
+
+    private unlockBattleFeatureFromAd(feature: 'gameSpeed' | 'heroAutoMove') {
+        const isGameSpeed = feature === 'gameSpeed';
+        const currentCount = isGameSpeed
+            ? (this.save.gameSpeedAdUnlockCount ?? 0)
+            : (this.save.heroAutoMoveAdUnlockCount ?? 0);
+        const nextCount = currentCount + 1;
+        if (isGameSpeed) {
+            this.save.gameSpeedAdUnlockCount = nextCount;
+            this.gameSpeedSessionUnlocked = true;
+            this.gameSpeed = 2;
+        } else {
+            this.save.heroAutoMoveAdUnlockCount = nextCount;
+            this.heroAutoMoveSessionUnlocked = true;
+            this.heroAutoMove = true;
+            this.heroManualOverrideTimer = 0;
+        }
+        this.savePersistentData();
+        this.refreshSpeedToggle();
+        this.refreshHeroAutoMoveToggle();
+        const featureName = isGameSpeed ? '二倍速' : '自动走位';
+        this.showMessage(
+            nextCount >= 10
+                ? `${featureName}已永久解锁`
+                : `${featureName}已解锁本局（累计广告 ${nextCount}/10）`,
+            THEME.HIGHLIGHT_GOLD
+        );
+    }
+
     private refreshHeroAutoMoveToggle() {
         if (this.heroAutoMoveLabel) {
-            this.heroAutoMoveLabel.string = this.heroAutoMove ? '自动走位' : '手动走位';
-            this.heroAutoMoveLabel.color = this.heroAutoMove ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_WHITE;
+            const unlocked = this.isBattleFeatureUnlocked('heroAutoMove');
+            this.heroAutoMoveLabel.string = unlocked
+                ? (this.heroAutoMove ? '自动走位' : '手动走位')
+                : '看广告';
+            this.heroAutoMoveLabel.color = unlocked && this.heroAutoMove
+                ? THEME.HIGHLIGHT_GOLD
+                : THEME.TEXT_WARM_WHITE;
         }
-        this.setButtonState(this.heroAutoMoveButton, this.heroAutoMove ? 'selected' : 'normal');
+        this.setButtonState(
+            this.heroAutoMoveButton,
+            this.isBattleFeatureUnlocked('heroAutoMove') && this.heroAutoMove ? 'selected' : 'normal'
+        );
     }
 
     private toggleAutoCastSkill() {
@@ -5372,8 +5627,9 @@ export class GamePrototype extends Component {
     }
 
     private refreshSpeedToggle() {
-        if (this.speedToggleLabel) this.speedToggleLabel.string = `${this.gameSpeed}x`;
-        this.setButtonState(this.speedButton, this.gameSpeed === 2 ? 'selected' : 'normal');
+        const unlocked = this.isBattleFeatureUnlocked('gameSpeed');
+        if (this.speedToggleLabel) this.speedToggleLabel.string = unlocked ? `${this.gameSpeed}x` : '看广告';
+        this.setButtonState(this.speedButton, unlocked && this.gameSpeed === 2 ? 'selected' : 'normal');
     }
 
     private completeStage() {
@@ -5384,6 +5640,40 @@ export class GamePrototype extends Component {
         const isPerfect = this.gateHp >= this.gateMaxHp && this.heroDeaths === 0;
         if (isPerfect) this.save.perfectClears++;
         this.save.totalClears++;
+
+        if (this.throneRaidMode) {
+            const tier = this.throneRaidTier;
+            const evo = getSkeletonKingEvolution(tier);
+            const reward = Math.round((80 * 3 + 30 * 2) * evo.rewardMult);
+            this.stageClearReward = reward;
+            this.save.gold += reward;
+            const isNewRecord = tier >= (this.save.skeletonKingMaxTier ?? 0);
+            if (isNewRecord) this.addHonorPoints(THRONE_RAID_HONOR_REWARD);
+            this.recordDailyTaskProgress('clears');
+            this.savePersistentData();
+            this.resultTitle.string = isPerfect ? `王座讨伐 · 无伤斩破 Lv.${tier}！` : `王座讨伐 · 斩破 Lv.${tier}！`;
+            this.setLabelColor(this.resultTitle, new Color(232, 168, 255, 255));
+            const honorNote = isNewRecord ? ` · 荣誉 +${THRONE_RAID_HONOR_REWARD}` : '';
+            this.resultDetail.string =
+                `讨伐悬赏金币 +${reward}${honorNote}\n` +
+                `当前最高阶数：${this.save.skeletonKingMaxTier ?? tier} 阶 · 下次挑战：Lv.${this.save.skeletonKingTier ?? tier + 1}`;
+            if (this.resultDoubleRewardLabel) this.resultDoubleRewardLabel.string = `看广告双倍领取 +${reward}`;
+            if (this.resultDoubleRewardButton) {
+                const showDouble = !this.stageDoubleRewardUsed;
+                this.resultDoubleRewardButton.node.active = showDouble;
+                this.updateDoubleRewardButtonPulse(showDouble);
+            }
+            if (this.resultReviveButton) this.resultReviveButton.node.active = false;
+            if (this.resultShareLabel) this.resultShareLabel.string = '炫耀战绩';
+            this.resultNextButton.active = false;
+            this.setResultOverlayVisible(true);
+            this.refreshCurrencyUI();
+            this.refreshStageProgressUI();
+            this.setBgm(null);
+            if (this.victoryClip) this.playStinger(this.victoryClip);
+            else this.sound.playVictory();
+            return;
+        }
 
         if (this.dailyChallengeMode) {
             const today = this.getLocalDateString();
@@ -5708,7 +5998,6 @@ export class GamePrototype extends Component {
 
     private updateHero(dt: number) {
         const hero = this.hero;
-        const previousStance = this.heroCombatStance;
         if (hero.reviveTimer > 0) {
             hero.reviveTimer = Math.max(0, hero.reviveTimer - dt);
             this.resetUnitWalkAnim(hero.anim);
@@ -5750,7 +6039,7 @@ export class GamePrototype extends Component {
                     }
                 }
                 hero.targetX = nearestHealer
-                    ? Math.max(this.HERO_MIN_X, Math.min(this.HERO_MAX_X, nearestHealer.x - 30))
+                    ? Math.max(this.HERO_MIN_X, Math.min(this.getHeroMaxX(), nearestHealer.x - 30))
                     : this.HERO_MIN_X + 40;
             } else {
                 let closestEnemy: EnemyData | null = null;
@@ -5785,7 +6074,7 @@ export class GamePrototype extends Component {
                             : 240;
                     hero.targetX = Math.max(
                         this.HERO_MIN_X,
-                        Math.min(this.HERO_MAX_X, targetEnemy.x - preferredDistance)
+                        Math.min(this.getHeroMaxX(), targetEnemy.x - preferredDistance)
                     );
                 } else {
                     hero.targetX = this.HERO_MIN_X + 60;
@@ -5937,7 +6226,6 @@ export class GamePrototype extends Component {
             }
         }
         this.drawHeroHp();
-        if (previousStance !== this.heroCombatStance) this.refreshWeaponStatusUI();
     }
 
     private findHeroTarget(): EnemyData | null {
@@ -6342,9 +6630,9 @@ export class GamePrototype extends Component {
             const cooldownMultiplier = frenzyStacks > 0 ? 1 - Math.min(48, 10 + frenzyStacks * 8) / 100 : 1;
             const y = this.LANE_Y + soldier.yOffset;
             if (soldier.type === 'healer') {
-                this.setUnitMoving(soldier.anim, false, 1, 1);
+                let healed = false;
                 if (soldier.attackCd <= 0) {
-                    const healed = this.healGroup(soldier.x, 215);
+                    healed = this.healGroup(soldier.x, 215);
                     if (healed) {
                         this.triggerUnitAttack(soldier.anim, 'healerCast', 0.38, 1);
                         this.drawHealerCastAura(soldier);
@@ -6352,6 +6640,14 @@ export class GamePrototype extends Component {
                     }
                     soldier.attackCd = cfg.cooldown * cooldownMultiplier;
                 }
+                if (healed) {
+                    this.setUnitMoving(soldier.anim, false, 1, 1);
+                    continue;
+                }
+                const prevX = soldier.x;
+                soldier.x = Math.min(this.getHeroMaxX(), soldier.x + cfg.speed * dt);
+                soldier.node.setPosition(soldier.x, y);
+                this.setUnitMoving(soldier.anim, soldier.x - prevX > 0.01, 1, 1);
                 continue;
             }
 
@@ -6359,7 +6655,7 @@ export class GamePrototype extends Component {
             const target = this.findSoldierTarget(soldier);
             if (!target || target.x - soldier.x > cfg.range + archerRangeBonus) {
                 const prevX = soldier.x;
-                soldier.x = Math.min(BATTLEFIELD_RIGHT - 140, soldier.x + cfg.speed * dt);
+                soldier.x = Math.min(this.getHeroMaxX(), soldier.x + cfg.speed * dt);
                 soldier.node.setPosition(soldier.x, y);
                 this.setUnitMoving(soldier.anim, soldier.x - prevX > 0.01, 1, 1);
                 continue;
@@ -6417,11 +6713,35 @@ export class GamePrototype extends Component {
                 soldier.x = Math.max(soldier.x, target.x - 56);
                 soldier.node.setPosition(soldier.x, y);
                 this.damageEnemy(target, soldierDamage * 1.7, true, true);
-                if (this.enemies.includes(target)) {
+                if (this.enemies.includes(target) && target.type !== 'siegeCart' && target.type !== 'boneGiant') {
                     target.x = Math.min(ENEMY_SPAWN_X, target.x + 48);
                     target.node.setPosition(target.x, this.LANE_Y + target.yOffset);
                 }
                 this.drawSoldierStrike(soldier, new Color(255, 209, 90));
+            } else if (soldier.type === 'giant') {
+                // 圣殿巨像：符文震荡（主目标 100% 破甲伤害 + 范围 60% 震荡伤害与小幅击退）
+                this.triggerUnitAttack(soldier.anim, 'heavySmash', 0.42, 1);
+                this.playSfx('sfx_punch', { key: 'soldier_melee', cooldown: 0.14, volume: 0.55, worldX: soldier.x });
+                const splashRadius = this.activeSynergies.has('titanBastion') ? 138 : 110;
+                const impactX = target.x;
+                this.damageEnemy(target, soldierDamage, true, true);
+                if (this.enemies.includes(target) && target.type !== 'siegeCart' && target.type !== 'boneGiant' && !target.boss) {
+                    target.x = Math.min(ENEMY_SPAWN_X, target.x + 18);
+                    target.node.setPosition(target.x, this.LANE_Y + target.yOffset);
+                }
+                for (let j = this.enemies.length - 1; j >= 0; j--) {
+                    const enemy = this.enemies[j];
+                    if (enemy === target || enemy.hp <= 0) continue;
+                    if (Math.abs(enemy.x - impactX) <= splashRadius) {
+                        this.damageEnemy(enemy, soldierDamage * 0.6);
+                        if (this.enemies.includes(enemy) && enemy.type !== 'siegeCart' && enemy.type !== 'boneGiant' && !enemy.boss) {
+                            enemy.x = Math.min(ENEMY_SPAWN_X, enemy.x + 18);
+                            enemy.node.setPosition(enemy.x, this.LANE_Y + enemy.yOffset);
+                        }
+                    }
+                }
+                this.drawSoldierStrike(soldier, new Color(245, 208, 118));
+                this.triggerScreenShake(0.12);
             } else {
                 this.triggerUnitAttack(soldier.anim, 'infantrySlash', 0.24, 1);
                 this.playSfx('sfx_punch', { key: 'soldier_melee', cooldown: 0.12, volume: 0.4, worldX: soldier.x });
@@ -6475,7 +6795,7 @@ export class GamePrototype extends Component {
 
     private updateSoldierSynergies(announce: boolean) {
         const counts: Record<SoldierType, number> = {
-            infantry: 0, archer: 0, spearman: 0, heavy: 0, healer: 0, knight: 0
+            infantry: 0, archer: 0, spearman: 0, heavy: 0, healer: 0, knight: 0, giant: 0
         };
         for (const s of this.soldiers) {
             if (s.hp > 0 && s.node?.isValid) counts[s.type]++;
@@ -6484,6 +6804,7 @@ export class GamePrototype extends Component {
         if (counts.infantry >= 2 && counts.spearman >= 2) next.add('shieldSpear');
         if ((counts.heavy >= 1 || counts.knight >= 1) && counts.healer >= 1) next.add('holyCrusade');
         if (counts.archer >= 3) next.add('archerNetwork');
+        if (counts.giant >= 1 && (counts.heavy >= 1 || counts.healer >= 1)) next.add('titanBastion');
 
         if (announce) {
             for (const id of next) {
@@ -6541,14 +6862,27 @@ export class GamePrototype extends Component {
             imp: this.skeletonImpSprite,
             drum: this.skeletonDrumSprite,
             necromancer: this.skeletonDrumSprite,
-            siegeCart: null
+            siegeCart: null,
+            boneGiant: this.boneGiantSprite || this.animFramesMap.get('bone_giant_walk')?.[0] || null,
+            skeletonKing: this.animFramesMap.get('skeleton_king_walk')?.[0] || this.boneGiantSprite || this.animFramesMap.get('bone_giant_walk')?.[0] || null
         };
         if (type === 'siegeCart') return null;
         return frames[type] || (elite ? this.trollSprite : this.orcSprite) || this.orcSprite || this.trollSprite;
     }
 
-    private getEnemyAnimPrefix(type: EnemyType): string {
+    private getSkeletonKingAnimPrefix(tier: number): string {
+        if (tier >= 5 && this.animFramesMap.has('skeleton_king_t5_walk')) return 'skeleton_king_t5';
+        if (tier === 4 && this.animFramesMap.has('skeleton_king_t4_walk')) return 'skeleton_king_t4';
+        if (tier === 3 && this.animFramesMap.has('skeleton_king_t3_walk')) return 'skeleton_king_t3';
+        if (tier === 2 && this.animFramesMap.has('skeleton_king_t2_walk')) return 'skeleton_king_t2';
+        if (this.animFramesMap.has('skeleton_king_walk')) return 'skeleton_king';
+        return 'bone_giant';
+    }
+
+    private getEnemyAnimPrefix(type: EnemyType, kingTier = 1): string {
         if (type === 'necromancer') return 'skeleton_drum';
+        if (type === 'skeletonKing') return this.getSkeletonKingAnimPrefix(kingTier);
+        if (type === 'boneGiant') return 'bone_giant';
         return type === 'swordShield' ? 'skeleton_sword_shield' : `skeleton_${type}`;
     }
 
@@ -6564,25 +6898,62 @@ export class GamePrototype extends Component {
             imp: '炼狱魔鬼首领',
             drum: '战争咆哮祭司',
             necromancer: '亡魂大死灵师',
-            siegeCart: '骸骨破城巨车'
+            siegeCart: '骸骨破城巨车',
+            boneGiant: '远古骸骨巨像',
+            skeletonKing: '骷髅王'
         };
         return names[type] ?? '暗黑魔君';
     }
 
-    private createEnemy(elite: boolean, boss = false, overrideType?: EnemyType, overrideX?: number) {
+    private getSkeletonKingTierColor(tier: number): Color {
+        if (tier <= 1) return new Color(92, 196, 132, 255);   // 1阶：幽绿 #5CC484
+        if (tier === 2) return new Color(168, 64, 212, 255);  // 2阶：暗紫 #A840D4
+        if (tier === 3) return new Color(217, 56, 56, 255);   // 3阶：猩红 #D93838
+        if (tier === 4) return new Color(230, 184, 76, 255);  // 4阶：黑金 #E6B84C
+        return new Color(255, 82, 168, 255);                  // 5阶+：烈焰紫金 #FF52A8
+    }
+
+    private rollSkeletonKingAffixes(count: number): SkeletonKingAffix[] {
+        if (count <= 0) return [];
+        const pool = [...SKELETON_KING_AFFIX_POOL];
+        const result: SkeletonKingAffix[] = [];
+        for (let i = 0; i < count; i++) {
+            result.push(pool[Math.floor(Math.random() * pool.length)]);
+        }
+        return result;
+    }
+
+    private createEnemy(
+        elite: boolean,
+        boss = false,
+        overrideType?: EnemyType,
+        overrideX?: number,
+        kingTierOverride?: number,
+        isKingClone = false
+    ) {
         const x = overrideX ?? ENEMY_SPAWN_X;
         const yOffset = boss ? 0 : (Math.random() - 0.5) * 36;
         const availableTypes = ENEMY_TYPES.filter(type =>
-            this.endlessMode || ENEMY_CONFIG[type].unlockStage <= this.currentStage
+            type !== 'skeletonKing' && (this.endlessMode || ENEMY_CONFIG[type].unlockStage <= this.currentStage)
         );
         const type = overrideType ?? (boss
             ? availableTypes[availableTypes.length - 1]
             : availableTypes[Math.floor(Math.random() * availableTypes.length)]);
         const config = ENEMY_CONFIG[type];
+        const isSkeletonKing = type === 'skeletonKing';
+        const kingTier = isSkeletonKing ? Math.max(1, kingTierOverride ?? 1) : 1;
+        const kingEvo = isSkeletonKing ? getSkeletonKingEvolution(kingTier) : null;
+        const kingTint = isSkeletonKing ? this.getSkeletonKingTierColor(kingTier) : null;
         const node = this.createNode(this.world, boss ? 'BossEnemy' : elite ? 'EliteEnemy' : `Enemy_${type}`, x, this.LANE_Y + yOffset);
         const body = this.createNode(node, 'Body');
-        const frame = this.getEnemyFrame(type, elite);
-        const displayScale = config.displayScale * (boss ? 1.45 : elite ? 1.08 : 1);
+        const kingPref = isSkeletonKing ? this.getSkeletonKingAnimPrefix(kingTier) : '';
+        const kingOwnArtFrame = isSkeletonKing ? (this.animFramesMap.get(`${kingPref}_walk`)?.[0] || null) : null;
+        const hasDedicatedKingArt = isSkeletonKing && kingPref !== 'bone_giant' && !!kingOwnArtFrame;
+        const frame = hasDedicatedKingArt ? kingOwnArtFrame : this.getEnemyFrame(type, elite);
+        const displayScale = isSkeletonKing && kingEvo
+            ? Math.min(2.1, config.displayScale + kingEvo.scaleBonus) * (isKingClone ? 0.85 : 1)
+            : config.displayScale * (boss ? 1.45 : elite ? 1.08 : 1);
+        let kingAuraNode: Node | null = null;
         if (type === 'siegeCart') {
             drawSiegeCartVector(body, 1.0, false);
             body.setScale(displayScale, displayScale, 1);
@@ -6591,7 +6962,25 @@ export class GamePrototype extends Component {
             const sprite = body.addComponent(Sprite);
             sprite.sizeMode = Sprite.SizeMode.CUSTOM;
             sprite.spriteFrame = this.getCleanUnitFrame(frame);
-            if (type === 'necromancer') {
+            if (isSkeletonKing && kingTint) {
+                // 拥有专属独立原画时保持 Color.WHITE 还原原画质感，仅分身半透明处理，色相由脚底光环表达
+                const tintRgb = hasDedicatedKingArt ? new Color(255, 255, 255, 255) : kingTint;
+                sprite.color = isKingClone
+                    ? new Color(tintRgb.r, tintRgb.g, tintRgb.b, 175)
+                    : tintRgb.clone();
+                kingAuraNode = this.createNode(node, 'KingAura', 0, -34);
+                const ag = kingAuraNode.addComponent(Graphics);
+                ag.strokeColor = new Color(kingTint.r, kingTint.g, kingTint.b, isKingClone ? 130 : 225);
+                ag.lineWidth = kingTier >= 5 ? 4 : 3;
+                ag.ellipse(0, 0, 44 * displayScale * 0.65, 13);
+                ag.stroke();
+                if (kingTier >= 4) {
+                    ag.strokeColor = new Color(255, 224, 130, 195);
+                    ag.lineWidth = 2;
+                    ag.ellipse(0, 0, 56 * displayScale * 0.65, 17);
+                    ag.stroke();
+                }
+            } else if (type === 'necromancer') {
                 sprite.color = new Color(138, 255, 178, 255);
                 const aura = this.createNode(node, 'NecroAura', 0, -24);
                 const ag = aura.addComponent(Graphics);
@@ -6622,6 +7011,7 @@ export class GamePrototype extends Component {
             type,
             elite,
             boss,
+            skeletonKingTier: isSkeletonKing ? kingTier : undefined,
             currentStage: this.currentStage,
             wave: this.wave,
             endlessMode: this.endlessMode,
@@ -6630,16 +7020,34 @@ export class GamePrototype extends Component {
             earlyStageSilverBonus: this.EARLY_STAGE_SILVER_BONUS,
             earlyStageEliteSilverBonus: this.EARLY_STAGE_ELITE_SILVER_BONUS
         });
+        const maxHp = isKingClone ? Math.max(1, Math.round(scaled.hp * 0.35)) : scaled.hp;
+        const anim = this.createUnitAnim(
+            body,
+            boss ? 38 : elite ? 32 : 25,
+            boss ? this.WALK_PROFILES.boss : this.WALK_PROFILES[type],
+            boss ? -55 : elite ? -38 : -29
+        );
+        if (isSkeletonKing && kingTint) {
+            const tintRgb = hasDedicatedKingArt ? new Color(255, 255, 255, 255) : kingTint;
+            anim.baseTint = isKingClone
+                ? new Color(tintRgb.r, tintRgb.g, tintRgb.b, 175)
+                : tintRgb.clone();
+        } else if (type === 'necromancer') {
+            anim.baseTint = new Color(138, 255, 178, 255);
+        }
+        const kingAffixes = isSkeletonKing && kingEvo && !isKingClone
+            ? this.rollSkeletonKingAffixes(kingEvo.extraAffixesCount)
+            : [];
         const enemy: EnemyData = {
             type,
             x,
             yOffset,
-            hp: scaled.hp,
-            maxHp: scaled.hp,
-            bufferHp: scaled.hp,
+            hp: maxHp,
+            maxHp,
+            bufferHp: maxHp,
             speed: scaled.speed,
-            reward: scaled.reward,
-            goldReward: scaled.goldReward,
+            reward: isKingClone ? 0 : scaled.reward,
+            goldReward: isKingClone ? 0 : scaled.goldReward,
             gateDamage: this.hasDailyBonusAffix('gateSiege')
                 ? Math.round(scaled.gateDamage * 1.35)
                 : scaled.gateDamage,
@@ -6651,24 +7059,49 @@ export class GamePrototype extends Component {
             heroKnockbackCooldown: 0,
             elite,
             boss,
-            bossName: boss ? this.getBossDisplayName(type) : undefined,
-            bossHornTriggered: false,
-            bossSmashCd: boss ? 5.5 : 0,
+            bossName: boss
+                ? (isSkeletonKing && kingEvo
+                    ? (isKingClone ? `幻影·Lv.${kingTier} 骷髅王` : `Lv.${kingTier} · ${kingEvo.title}`)
+                    : this.getBossDisplayName(type))
+                : undefined,
+            bossHornTriggered: isKingClone,
+            bossSmashCd: boss ? (isSkeletonKing ? 6.5 : 5.5) : 0,
             bossSmashChargeTimer: 0,
             bossSmashWarningNode: null,
+            kingTier: isSkeletonKing ? kingTier : undefined,
+            kingTitle: isSkeletonKing && kingEvo ? kingEvo.title : undefined,
+            kingPhase: isSkeletonKing ? 1 : undefined,
+            kingAttackCount: isSkeletonKing ? 0 : undefined,
+            kingBoneShield: 0,
+            kingMaxBoneShield: 0,
+            kingSummonCd: isSkeletonKing ? (kingTier >= 3 ? 9.5 : 11.0) : 0,
+            kingSpearCd: isSkeletonKing ? 14.0 : 0,
+            kingPressureCd: isSkeletonKing ? 13.0 : 0,
+            kingBlinkCd: isSkeletonKing ? 15.0 : 0,
+            kingRageTriggered: isKingClone,
+            kingReviveUsed: isKingClone,
+            kingReviveTimer: 0,
+            kingReapStacks: 0,
+            kingReapHealCd: 0,
+            kingCloneTriggered: isKingClone,
+            kingIsClone: isKingClone,
+            kingAffixes,
+            kingThornsCd: 0,
+            kingAuraNode,
+            kingReviveNode: null,
             slowTimer: 0, burnTimer: 0, burnTick: 0, buffTimer: 0, supportCd: 2.2,
             displayScale, attackCd: 0, node, body, bar,
-            anim: this.createUnitAnim(
-                body,
-                boss ? 38 : elite ? 32 : 25,
-                boss ? this.WALK_PROFILES.boss : this.WALK_PROFILES[type],
-                boss ? -55 : elite ? -38 : -29
-            ),
+            anim,
             animFrameTimer: 0,
             animFrameIndex: 0
         };
+        if (this.tauntActivated) {
+            enemy.speed *= 1.5;
+            enemy.attackCooldown /= 1.5;
+        }
+        if (this.tauntActivated) this.createEnemyFrenzyAura(enemy);
         if (boss) {
-            this.createLabel(node, 'BOSS', 0, 76 * displayScale, 15, THEME.HIGHLIGHT_GOLD);
+            this.createLabel(node, isSkeletonKing ? `Lv.${kingTier} 王` : 'BOSS', 0, 76 * displayScale, 15, THEME.HIGHLIGHT_GOLD);
         }
         this.enemies.push(enemy);
         this.sortUnitDepth();
@@ -6927,11 +7360,16 @@ export class GamePrototype extends Component {
     private damageSoldier(soldier: SoldierData, amount: number, meleeAttacker?: EnemyData) {
         if (soldier.hp <= 0 || !this.soldiers.includes(soldier)) return;
         let finalAmount = amount;
-        if (
-            this.activeSynergies.has('shieldSpear') &&
-            (soldier.type === 'infantry' || soldier.type === 'spearman' || soldier.type === 'heavy' || soldier.type === 'knight')
-        ) {
+        const isFrontline = soldier.type === 'infantry' || soldier.type === 'spearman' || soldier.type === 'heavy' || soldier.type === 'knight' || soldier.type === 'giant';
+        if (soldier.type === 'giant') {
+            // 磐石之躯：常驻 25% 物理减伤
+            finalAmount = Math.max(1, Math.round(finalAmount * 0.75));
+        }
+        if (this.activeSynergies.has('shieldSpear') && isFrontline) {
             finalAmount = Math.max(1, Math.round(finalAmount * 0.85));
+        }
+        if (this.activeSynergies.has('titanBastion') && isFrontline) {
+            finalAmount = Math.max(1, Math.round(finalAmount * 0.88));
         }
         const thornsStacks = this.roguelikeUpgradeStacks.infantryThorns;
         const gateThornsStacks = this.roguelikeUpgradeStacks.gateThorns;
@@ -6957,12 +7395,43 @@ export class GamePrototype extends Component {
                 }
             }
         }
+        // 骷髅王词条【反伤骨甲】：反弹 15% 近战伤害（0.25s 节流且保留至少 1 点血避免秒杀）
+        if (
+            meleeAttacker?.type === 'skeletonKing' &&
+            meleeAttacker.kingAffixes?.includes('thorns') &&
+            (meleeAttacker.kingThornsCd ?? 0) <= 0
+        ) {
+            meleeAttacker.kingThornsCd = 0.25;
+            const thornsDmg = Math.max(1, Math.round(amount * 0.15));
+            soldier.hp = Math.max(1, soldier.hp - thornsDmg);
+        }
         soldier.hp = Math.max(0, soldier.hp - finalAmount);
         if (soldier.hp <= 0) {
+            const deadX = soldier.x;
             const idx = this.soldiers.indexOf(soldier);
             if (idx >= 0) this.soldiers.splice(idx, 1);
             if (soldier.node?.isValid) soldier.node.destroy();
             this.updateSoldierSynergies(false);
+            // 骷髅王 2 阶+ 死灵收割：阶段二及以上，360px 内每阵亡 1 名我方士兵，回复 1.5% 生命（0.6s CD）并叠 +3% 攻击（上限 12 层）
+            for (const enemy of this.enemies) {
+                if (
+                    enemy.type === 'skeletonKing' &&
+                    !enemy.kingIsClone &&
+                    (enemy.kingTier ?? 1) >= 2 &&
+                    (enemy.kingPhase ?? 1) >= 2 &&
+                    enemy.hp > 0 &&
+                    Math.abs(enemy.x - deadX) <= 360
+                ) {
+                    const stacks = enemy.kingReapStacks ?? 0;
+                    if (stacks < 12) enemy.kingReapStacks = stacks + 1;
+                    if ((enemy.kingReapHealCd ?? 0) <= 0) {
+                        enemy.kingReapHealCd = 0.6;
+                        const heal = Math.max(1, Math.round(enemy.maxHp * 0.015));
+                        enemy.hp = Math.min(enemy.maxHp, enemy.hp + heal);
+                        this.refreshBossHud();
+                    }
+                }
+            }
             return;
         }
         this.drawBufferedBar(soldier.bar, 36, 6, soldier.hp, soldier.bufferHp, soldier.maxHp, THEME.ALLY_GREEN, THEME.BORDER_GOLD);
@@ -7112,9 +7581,208 @@ export class GamePrototype extends Component {
         }
     }
 
+    private triggerSkeletonKingRage(boss: EnemyData) {
+        boss.kingRageTriggered = true;
+        boss.kingPhase = 3;
+        const tier = boss.kingTier ?? 1;
+        const evo = getSkeletonKingEvolution(tier);
+        const shieldPct = 0.2 + evo.extraShieldPct;
+        const shieldAmt = Math.max(1, Math.round(boss.maxHp * shieldPct));
+        boss.kingBoneShield = shieldAmt;
+        boss.kingMaxBoneShield = Math.max(boss.kingMaxBoneShield ?? 0, shieldAmt);
+        boss.speed *= 1.2;
+        boss.attackCooldown = Math.max(0.45, boss.attackCooldown * 0.8);
+        this.drawDrumPulse(boss);
+        this.triggerScreenShake(0.6);
+        this.playSfx('sfx_skill_horn', { cooldown: 0.4, volume: 0.95, fallback: () => this.sound.playHeroVolley() });
+        this.showMessage(`${boss.bossName ?? '骷髅王'} 狂怒觉醒！展开白骨护盾！`, new Color(255, 112, 168));
+        for (const s of [...this.soldiers]) {
+            if (s.hp > 0 && Math.abs(s.x - boss.x) <= 140) {
+                s.x = Math.max(this.GATE_X + 56, s.x - 65);
+                s.node.setPosition(s.x, this.LANE_Y + s.yOffset);
+            }
+        }
+        this.refreshBossHud();
+    }
+
+    private startSkeletonKingRevive(boss: EnemyData) {
+        boss.kingReviveUsed = true;
+        boss.kingReviveTimer = 2.0;
+        boss.hp = 1;
+        boss.bossSmashChargeTimer = 0;
+        if (boss.bossSmashWarningNode?.isValid) {
+            boss.bossSmashWarningNode.destroy();
+            boss.bossSmashWarningNode = null;
+        }
+        if (this.world?.isValid) {
+            const pillar = this.createNode(this.world, 'KingRevivePillar', boss.x, this.LANE_Y + 40);
+            const pg = pillar.addComponent(Graphics);
+            pg.fillColor = new Color(216, 128, 255, 120);
+            pg.rect(-36, -120, 72, 260);
+            pg.fill();
+            pg.strokeColor = new Color(255, 224, 130, 230);
+            pg.lineWidth = 3;
+            pg.rect(-36, -120, 72, 260);
+            pg.stroke();
+            boss.kingReviveNode = pillar;
+        }
+        this.playSfx('sfx_king_revive', {
+            cooldown: 0.5,
+            volume: 1.0,
+            fallback: () => this.sound.playKingRevive()
+        });
+        this.triggerScreenShake(0.75);
+        this.showMessage(`${boss.bossName ?? '骷髅王'} 不朽复生中！（2秒无敌）`, new Color(230, 184, 76));
+        this.refreshBossHud();
+    }
+
+    private finishSkeletonKingRevive(boss: EnemyData) {
+        if (boss.kingReviveNode?.isValid) {
+            boss.kingReviveNode.destroy();
+        }
+        boss.kingReviveNode = null;
+        boss.hp = Math.max(1, Math.round(boss.maxHp * 0.35));
+        boss.bufferHp = boss.hp;
+        const shieldAmt = Math.max(1, Math.round(boss.maxHp * 0.25));
+        boss.kingBoneShield = shieldAmt;
+        boss.kingMaxBoneShield = Math.max(boss.kingMaxBoneShield ?? 0, shieldAmt);
+        this.drawDrumPulse(boss);
+        this.triggerScreenShake(0.7);
+        this.playSfx('sfx_skill_horn', { cooldown: 0.3, volume: 1.0, fallback: () => this.sound.playHeroVolley() });
+        for (const s of [...this.soldiers]) {
+            if (s.hp > 0 && Math.abs(s.x - boss.x) <= 220) {
+                s.x = Math.max(this.GATE_X + 56, s.x - 85);
+                s.node.setPosition(s.x, this.LANE_Y + s.yOffset);
+            }
+        }
+        this.showMessage(`${boss.bossName ?? '骷髅王'} 二命降临！`, new Color(255, 82, 168));
+        this.refreshBossHud();
+    }
+
+    private executeSkeletonKingSummon(boss: EnemyData) {
+        const heal = Math.max(1, Math.round(boss.maxHp * 0.04));
+        boss.hp = Math.min(boss.maxHp, boss.hp + heal);
+        const tier = boss.kingTier ?? 1;
+        this.drawDrumPulse(boss);
+        this.playSfx('sfx_summon', { cooldown: 0.3, volume: 0.85, fallback: () => this.sound.playBuild() });
+        if (this.enemies.length >= 22) {
+            this.showMessage(`${boss.bossName ?? '骷髅王'} 汲取亡魂回复生命！`, new Color(180, 128, 255));
+            this.refreshBossHud();
+            return;
+        }
+        const pack: EnemyType[] = tier >= 3
+            ? ['necromancer', 'siegeCart', 'archer']
+            : ['swordShield', 'swordShield', 'archer', 'archer'];
+        pack.forEach((mType, idx) => {
+            if (this.enemies.length >= 22) return;
+            const spawnX = Math.max(this.GATE_X + 80, Math.min(ENEMY_SPAWN_X, boss.x + (idx - 1) * 42));
+            this.createEnemy(false, false, mType, spawnX);
+        });
+        this.showMessage(
+            tier >= 3 ? `${boss.bossName ?? '骷髅王'} 禁卫降临！` : `${boss.bossName ?? '骷髅王'} 征召亡灵卫队！`,
+            new Color(204, 132, 255)
+        );
+        this.refreshBossHud();
+    }
+
+    private executeSkeletonKingBoneSpears(boss: EnemyData) {
+        const targets: number[] = [];
+        const backline = [...this.soldiers].filter(s => s.hp > 0).sort((a, b) => a.x - b.x);
+        for (const s of backline) {
+            if (targets.length < 2) targets.push(s.x);
+        }
+        if (this.hero.hp > 0 && this.hero.reviveTimer <= 0) targets.push(this.hero.x);
+        while (targets.length < 3) {
+            targets.push(Math.max(this.GATE_X + 80, boss.x - 160 - targets.length * 70));
+        }
+        const atkMult = 1 + (boss.kingReapStacks ?? 0) * 0.03;
+        const spearDmg = Math.round(boss.attackDamage * 1.15 * atkMult);
+        this.showMessage(`${boss.bossName ?? '骷髅王'} 降下骸骨天灾！`, new Color(255, 96, 128));
+        this.playSfx('sfx_boss_warn', { cooldown: 0.4, volume: 0.9 });
+        for (const tx of targets.slice(0, 3)) {
+            const warn = this.createNode(this.world, 'BoneSpearWarn', tx, this.LANE_Y - 6);
+            const wg = warn.addComponent(Graphics);
+            wg.fillColor = new Color(200, 48, 96, 85);
+            wg.ellipse(0, 0, 44, 16);
+            wg.fill();
+            wg.strokeColor = new Color(255, 132, 168, 220);
+            wg.lineWidth = 2.5;
+            wg.ellipse(0, 0, 44, 16);
+            wg.stroke();
+            tween(warn)
+                .delay(0.95)
+                .call(() => {
+                    if (!warn.isValid) return;
+                    warn.destroy();
+                    if (!this.world?.isValid || this.isGameOver) return;
+                    const fx = this.createNode(this.world, 'BoneSpearHit', tx, this.LANE_Y + 30);
+                    const fg = fx.addComponent(Graphics);
+                    fg.fillColor = new Color(235, 198, 255, 220);
+                    fg.rect(-8, -36, 16, 120);
+                    fg.fill();
+                    tween(fx).delay(0.28).call(() => { if (fx.isValid) fx.destroy(); }).start();
+                    this.playSfx('sfx_gate_hit', { cooldown: 0.12, volume: 0.85, fallback: () => this.sound.playWallHit() });
+                    for (const s of [...this.soldiers]) {
+                        if (s.hp > 0 && Math.abs(s.x - tx) <= 52) {
+                            this.damageSoldier(s, spearDmg, boss);
+                        }
+                    }
+                    if (this.hero.hp > 0 && this.hero.reviveTimer <= 0 && Math.abs(this.hero.x - tx) <= 52) {
+                        this.damageHero(spearDmg);
+                    }
+                })
+                .start();
+        }
+    }
+
+    private executeSkeletonKingSoulSlash(boss: EnemyData) {
+        const atkMult = 1 + (boss.kingReapStacks ?? 0) * 0.03;
+        const slashDmg = Math.round(boss.attackDamage * 1.6 * atkMult);
+        const reach = (boss.kingTier ?? 1) >= 2 ? 260 : 155;
+        this.triggerUnitAttack(boss.anim, 'bossSmash', 0.48, -1);
+        this.triggerScreenShake(0.45);
+        this.playSfx('sfx_gate_hit', { cooldown: 0.15, volume: 0.95, fallback: () => this.sound.playWallHit() });
+        if (this.world?.isValid) {
+            const wave = this.createNode(this.world, 'SoulSlashWave', boss.x - 40, this.LANE_Y + 12);
+            const wg = wave.addComponent(Graphics);
+            wg.fillColor = new Color(188, 68, 255, 195);
+            wg.roundRect(-24, -44, 48, 88, 12);
+            wg.fill();
+            wg.strokeColor = new Color(255, 192, 255, 235);
+            wg.lineWidth = 3;
+            wg.roundRect(-24, -44, 48, 88, 12);
+            wg.stroke();
+            tween(wave)
+                .to(0.42, { position: new Vec3(boss.x - reach, this.LANE_Y + 12, 0) })
+                .call(() => { if (wave.isValid) wave.destroy(); })
+                .start();
+        }
+        for (const s of [...this.soldiers]) {
+            if (s.hp > 0 && s.x >= boss.x - reach && s.x <= boss.x + 20) {
+                this.damageSoldier(s, slashDmg, boss);
+                if (this.soldiers.includes(s) && s.type !== 'giant') {
+                    s.x = Math.max(this.GATE_X + 56, s.x - 36);
+                    s.node.setPosition(s.x, this.LANE_Y + s.yOffset);
+                }
+            }
+        }
+        if (this.hero.hp > 0 && this.hero.reviveTimer <= 0 && this.hero.x >= boss.x - reach && this.hero.x <= boss.x + 20) {
+            this.damageHero(slashDmg);
+        }
+    }
+
+    private spawnSkeletonKingClone(boss: EnemyData) {
+        boss.kingCloneTriggered = true;
+        const spawnX = Math.max(this.GATE_X + 90, Math.min(ENEMY_SPAWN_X, boss.x + 70));
+        this.createEnemy(true, true, 'skeletonKing', spawnX, boss.kingTier ?? 1, true);
+        this.showMessage(`${boss.bossName ?? '骷髅王'} 分裂出王座幻影！`, new Color(216, 112, 255));
+        this.playSfx('sfx_summon', { cooldown: 0.3, volume: 0.9, fallback: () => this.sound.playBuild() });
+    }
+
     private updateEnemies(dt: number) {
         for (let i = this.enemies.length - 1; i >= 0; i--) {
             const enemy = this.enemies[i];
+            this.updateEnemyFrenzyAura(enemy, dt);
             if (enemy.slowTimer > 0) enemy.slowTimer = Math.max(0, enemy.slowTimer - dt);
             if (enemy.buffTimer > 0) enemy.buffTimer = Math.max(0, enemy.buffTimer - dt);
             enemy.supportCd = Math.max(0, enemy.supportCd - dt);
@@ -7154,7 +7822,77 @@ export class GamePrototype extends Component {
                 }
             }
 
-            if (enemy.boss) {
+            if (enemy.type === 'skeletonKing') {
+                if ((enemy.kingReapHealCd ?? 0) > 0) enemy.kingReapHealCd = Math.max(0, (enemy.kingReapHealCd ?? 0) - dt);
+                if ((enemy.kingThornsCd ?? 0) > 0) enemy.kingThornsCd = Math.max(0, (enemy.kingThornsCd ?? 0) - dt);
+                if ((enemy.kingReviveTimer ?? 0) > 0) {
+                    enemy.kingReviveTimer = Math.max(0, (enemy.kingReviveTimer ?? 0) - dt);
+                    this.setUnitMoving(enemy.anim, false, -1, 1);
+                    if (enemy.kingReviveTimer === 0) {
+                        this.finishSkeletonKingRevive(enemy);
+                    }
+                    continue;
+                }
+                const hpRatio = enemy.hp / Math.max(1, enemy.maxHp);
+                if (hpRatio <= 0.6 && (enemy.kingPhase ?? 1) < 2) enemy.kingPhase = 2;
+                if (!enemy.kingRageTriggered && hpRatio <= 0.35 && enemy.hp > 0) {
+                    this.triggerSkeletonKingRage(enemy);
+                }
+                if (
+                    !enemy.kingIsClone &&
+                    !enemy.kingCloneTriggered &&
+                    enemy.kingAffixes?.includes('mirrorClone') &&
+                    hpRatio <= 0.5 &&
+                    enemy.hp > 0
+                ) {
+                    this.spawnSkeletonKingClone(enemy);
+                }
+                if (!enemy.kingIsClone) {
+                    const tier = enemy.kingTier ?? 1;
+                    enemy.kingSummonCd = Math.max(0, (enemy.kingSummonCd ?? 0) - dt);
+                    if (enemy.kingSummonCd <= 0) {
+                        enemy.kingSummonCd = tier >= 3 ? 9.5 : 11.0;
+                        this.executeSkeletonKingSummon(enemy);
+                    }
+                    if ((enemy.kingPhase ?? 1) >= 2 && tier >= 3) {
+                        enemy.kingSpearCd = Math.max(0, (enemy.kingSpearCd ?? 0) - dt);
+                        if (enemy.kingSpearCd <= 0) {
+                            enemy.kingSpearCd = 14.0;
+                            this.executeSkeletonKingBoneSpears(enemy);
+                        }
+                    }
+                    if ((enemy.kingPhase ?? 1) >= 2 && tier >= 5) {
+                        enemy.kingPressureCd = Math.max(0, (enemy.kingPressureCd ?? 0) - dt);
+                        if (enemy.kingPressureCd <= 0) {
+                            enemy.kingPressureCd = 13.0;
+                            this.kingPressureTimer = 4.5;
+                            this.showMessage('王座威压！技能冷却与银锭回复减缓！', new Color(188, 112, 255));
+                        }
+                    }
+                    if (enemy.kingAffixes?.includes('blinkStrike')) {
+                        enemy.kingBlinkCd = Math.max(0, (enemy.kingBlinkCd ?? 0) - dt);
+                        if (enemy.kingBlinkCd <= 0 && enemy.x > this.GATE_X + 140) {
+                            enemy.kingBlinkCd = 15.0;
+                            enemy.x = Math.max(this.GATE_X + 65, enemy.x - 110);
+                            enemy.node.setPosition(enemy.x, this.LANE_Y + enemy.yOffset);
+                            this.executeSkeletonKingSoulSlash(enemy);
+                        }
+                    }
+                }
+                // 蓄力魂斩（复用 bossSmashChargeTimer 以便冰环直接打断）
+                if (enemy.bossSmashChargeTimer && enemy.bossSmashChargeTimer > 0) {
+                    enemy.bossSmashChargeTimer = Math.max(0, enemy.bossSmashChargeTimer - dt);
+                    this.setUnitMoving(enemy.anim, false, -1, 1);
+                    if (enemy.bossSmashChargeTimer === 0) {
+                        if (enemy.bossSmashWarningNode?.isValid) enemy.bossSmashWarningNode.destroy();
+                        enemy.bossSmashWarningNode = null;
+                        this.executeSkeletonKingSoulSlash(enemy);
+                    } else {
+                        this.drawBossSmashWarning(enemy);
+                    }
+                    continue;
+                }
+            } else if (enemy.boss) {
                 if (!enemy.bossHornTriggered && enemy.hp > 0 && enemy.hp <= enemy.maxHp * 0.5) {
                     this.triggerBossHorn(enemy);
                 }
@@ -7285,17 +8023,75 @@ export class GamePrototype extends Component {
                 shouldMove = false;
                 if (enemy.attackCd <= 0) {
                     enemy.attackCd = enemy.attackCooldown;
-                    this.triggerUnitAttack(
-                        enemy.anim,
-                        enemy.boss ? 'bossSmash' : 'enemySlash',
-                        enemy.boss ? 0.44 : 0.34,
-                        -1
-                    );
-                    this.drawEnemyStrikeEffect(enemy);
-                    if (blocker.kind === 'soldier') {
-                        this.damageSoldier(blocker.target, enemy.attackDamage, enemy);
+                    if (enemy.type === 'skeletonKing') {
+                        enemy.kingAttackCount = (enemy.kingAttackCount ?? 0) + 1;
+                        const slashEvery = (enemy.kingTier ?? 1) >= 5 ? 2 : 3;
+                        if (enemy.kingAttackCount % slashEvery === 0) {
+                            enemy.bossSmashChargeTimer = 0.85;
+                            this.drawBossSmashWarning(enemy);
+                            this.playSfx('sfx_boss_warn', { key: 'king_slash_warn', cooldown: 0.6, volume: 0.9 });
+                            this.showMessage(`${enemy.bossName ?? '骷髅王'} 蓄力魂斩！冰环可打断！`, new Color(255, 112, 168));
+                        } else {
+                            const atkMult = 1 + (enemy.kingReapStacks ?? 0) * 0.03;
+                            const hitDmg = Math.round(enemy.attackDamage * atkMult);
+                            this.triggerUnitAttack(enemy.anim, 'bossSmash', 0.42, -1);
+                            this.drawEnemyStrikeEffect(enemy);
+                            if (blocker.kind === 'soldier') {
+                                this.damageSoldier(blocker.target, hitDmg, enemy);
+                            } else {
+                                this.damageHero(hitDmg);
+                            }
+                            if (enemy.kingAffixes?.includes('lifesteal')) {
+                                const healCap = Math.max(1, Math.round(enemy.maxHp * 0.015));
+                                const heal = Math.min(healCap, Math.max(1, Math.round(hitDmg * 0.12)));
+                                enemy.hp = Math.min(enemy.maxHp, enemy.hp + heal);
+                                this.refreshBossHud();
+                            }
+                        }
+                    } else if (enemy.type === 'boneGiant') {
+                        enemy.giantAttackCount = (enemy.giantAttackCount ?? 0) + 1;
+                        const isChargedSlam = enemy.giantAttackCount % 3 === 0;
+                        this.triggerUnitAttack(
+                            enemy.anim,
+                            isChargedSlam || enemy.boss ? 'bossSmash' : 'enemySlash',
+                            isChargedSlam ? 0.46 : 0.38,
+                            -1
+                        );
+                        this.drawEnemyStrikeEffect(enemy);
+                        if (isChargedSlam) {
+                            // 骸骨重砸：每 3 击蓄力重砸，1.6x 范围伤害 + 击退非巨像单位
+                            const slamDamage = Math.round(enemy.attackDamage * 1.6);
+                            for (const s of [...this.soldiers]) {
+                                if (s.hp > 0 && Math.abs(s.x - enemy.x) <= 115) {
+                                    this.damageSoldier(s, slamDamage, enemy);
+                                    if (this.soldiers.includes(s) && s.type !== 'giant') {
+                                        s.x = Math.max(this.GATE_X + 56, s.x - 24);
+                                        s.node.setPosition(s.x, this.LANE_Y + s.yOffset);
+                                    }
+                                }
+                            }
+                            if (this.hero.reviveTimer <= 0 && Math.abs(this.hero.x - enemy.x) <= 115) {
+                                this.damageHero(slamDamage);
+                            }
+                            this.triggerScreenShake(0.22);
+                        } else if (blocker.kind === 'soldier') {
+                            this.damageSoldier(blocker.target, enemy.attackDamage, enemy);
+                        } else {
+                            this.damageHero(enemy.attackDamage);
+                        }
                     } else {
-                        this.damageHero(enemy.attackDamage);
+                        this.triggerUnitAttack(
+                            enemy.anim,
+                            enemy.boss ? 'bossSmash' : 'enemySlash',
+                            enemy.boss ? 0.44 : 0.34,
+                            -1
+                        );
+                        this.drawEnemyStrikeEffect(enemy);
+                        if (blocker.kind === 'soldier') {
+                            this.damageSoldier(blocker.target, enemy.attackDamage, enemy);
+                        } else {
+                            this.damageHero(enemy.attackDamage);
+                        }
                     }
                 }
             }
@@ -7359,6 +8155,7 @@ export class GamePrototype extends Component {
 
     private damageEnemy(enemy: EnemyData, damage: number, armorPierce = false, isCritOrFlame = false) {
         if (!this.enemies.includes(enemy)) return;
+        if (enemy.kingReviveTimer && enemy.kingReviveTimer > 0) return;
         const executeStacks = Math.min(5, this.roguelikeUpgradeStacks.executeCrit);
         const critChance = Math.min(0.55, 0.08 + executeStacks * 0.08);
         const critRoll = !isCritOrFlame && Math.random() < critChance;
@@ -7366,12 +8163,29 @@ export class GamePrototype extends Component {
         const critMultiplier = executeStacks > 0 ? (1.4 + executeStacks * 0.1) : 1.3;
         const galleryBonusMult = 1 + this.getEnemyMilestoneBonusPct(enemy.type) / 100;
         const rawDamage = (critRoll ? damage * critMultiplier : damage) * galleryBonusMult;
+        // 白骨护盾先于本体减伤结算，且破甲攻击也必须先击破护盾
+        if ((enemy.kingBoneShield ?? 0) > 0) {
+            const absorbed = Math.min(enemy.kingBoneShield ?? 0, Math.max(1, Math.round(rawDamage)));
+            enemy.kingBoneShield = Math.max(0, (enemy.kingBoneShield ?? 0) - absorbed);
+            this.spawnDamageText(enemy.x, this.LANE_Y + enemy.yOffset + 76, absorbed, false);
+            if (enemy.kingBoneShield === 0) {
+                this.showMessage('白骨护盾已击破！', THEME.SILVER_BLUE);
+                this.playSfx('sfx_crit_kill', { key: 'shield_break', cooldown: 0.2, volume: 0.9 });
+            }
+            this.refreshBossHud();
+            return;
+        }
         const damageReduction = armorPierce
             ? 0
             : Math.max(enemy.damageReduction, enemy.elite ? 0.32 : 0);
         let finalDamage = Math.max(1, Math.round(rawDamage * (1 - damageReduction)));
+        const canRevive =
+            enemy.type === 'skeletonKing' &&
+            !enemy.kingIsClone &&
+            (enemy.kingTier ?? 1) >= 4 &&
+            !enemy.kingReviveUsed;
         let executed = false;
-        if (executeStacks > 0 && !enemy.boss && enemy.hp > 0 && (enemy.hp - finalDamage) / enemy.maxHp <= (0.1 + executeStacks * 0.03)) {
+        if (!canRevive && executeStacks > 0 && !enemy.boss && enemy.hp > 0 && (enemy.hp - finalDamage) / enemy.maxHp <= (0.1 + executeStacks * 0.03)) {
             finalDamage = Math.max(finalDamage, enemy.hp);
             executed = true;
         }
@@ -7380,27 +8194,79 @@ export class GamePrototype extends Component {
         if (crit) {
             this.playCritSparkVfx(enemy.x, this.LANE_Y + enemy.yOffset + (enemy.boss ? 34 : 20));
         }
+        if (enemy.hp <= 0 && canRevive) {
+            this.startSkeletonKingRevive(enemy);
+            return;
+        }
         if (enemy.hp <= 0) {
             const extraExecuteSilver = executed ? 1 : 0;
             const extraEliteSilver = enemy.elite && this.hasDailyBonusAffix('eliteParade') ? 15 : 0;
-            this.spawnFlyingCurrency(enemy.x, this.LANE_Y + enemy.yOffset + 26, enemy.reward + extraExecuteSilver + extraEliteSilver, 'silver');
+            if (enemy.reward > 0) {
+                this.spawnFlyingCurrency(enemy.x, this.LANE_Y + enemy.yOffset + 26, enemy.reward + extraExecuteSilver + extraEliteSilver, 'silver');
+            }
             const deathX = enemy.x;
             const deathY = this.LANE_Y + enemy.yOffset;
             this.playEnemyDeathVfx(deathX, deathY, Boolean(enemy.boss), Boolean(enemy.elite));
             this.dropHeroShardIfNeeded(enemy);
             if (enemy.bossSmashWarningNode?.isValid) enemy.bossSmashWarningNode.destroy();
             enemy.bossSmashWarningNode = null;
+            if (enemy.kingReviveNode?.isValid) enemy.kingReviveNode.destroy();
+            enemy.kingReviveNode = null;
             if (enemy.stunNode?.isValid) enemy.stunNode.destroy();
             enemy.stunNode = null;
             enemy.node.destroy();
             this.enemies.splice(this.enemies.indexOf(enemy), 1);
-            if (enemy.boss) {
+            if (enemy.type === 'skeletonKing' && !enemy.kingIsClone) {
+                // 清理场上残余幻影
+                for (let ci = this.enemies.length - 1; ci >= 0; ci--) {
+                    const c = this.enemies[ci];
+                    if (c.kingIsClone) {
+                        if (c.bossSmashWarningNode?.isValid) c.bossSmashWarningNode.destroy();
+                        if (c.node?.isValid) c.node.destroy();
+                        this.enemies.splice(ci, 1);
+                    }
+                }
+                const defeatedTier = enemy.kingTier ?? 1;
+                const prevMax = this.save.skeletonKingMaxTier ?? 0;
+                if (defeatedTier > prevMax) {
+                    this.save.skeletonKingMaxTier = defeatedTier;
+                    this.save.skeletonKingTier = Math.max(this.save.skeletonKingTier ?? 1, defeatedTier + 1);
+                    if (!this.save.skeletonKingMilestonesClaimed) this.save.skeletonKingMilestonesClaimed = [];
+                    for (const ms of SKELETON_KING_MILESTONES) {
+                        if (defeatedTier >= ms.tier && !this.save.skeletonKingMilestonesClaimed.includes(ms.tier)) {
+                            this.save.skeletonKingMilestonesClaimed.push(ms.tier);
+                            this.save.gold += ms.rewardGold;
+                            this.showMessage(`宿命里程碑【${ms.tier}阶】：${ms.label}`, THEME.HIGHLIGHT_GOLD);
+                        }
+                    }
+                }
+                if (!this.save.heroShards) this.save.heroShards = {};
+                const shardGain = 2 + Math.floor(Math.random() * 3) + (defeatedTier >= 5 ? 1 : 0);
+                this.save.heroShards.warlord = (this.save.heroShards.warlord ?? 0) + shardGain;
+                this.showMessage(`斩破 ${defeatedTier} 阶骷髅王！赤焰督军碎片 +${shardGain}`, THEME.HIGHLIGHT_GOLD);
+                this.savePersistentData();
+            }
+            if (enemy.boss && !enemy.kingIsClone) {
                 this.save.totalBossKills = (this.save.totalBossKills || 0) + 1;
                 this.refreshBossHud();
             }
             this.save.totalKills++;
             if (!this.save.enemyKills) this.save.enemyKills = {};
             this.save.enemyKills[enemy.type] = (this.save.enemyKills[enemy.type] ?? 0) + 1;
+            if (enemy.type === 'boneGiant') {
+                // 碎骨亡语：阵亡时裂解出 2 只半血骷髅小鬼
+                for (const offset of [-18, 18]) {
+                    const spawnX = Math.max(this.GATE_X + 70, Math.min(ENEMY_SPAWN_X, deathX + offset));
+                    this.createEnemy(false, false, 'imp', spawnX);
+                    const spawned = this.enemies[this.enemies.length - 1];
+                    if (spawned && spawned.type === 'imp') {
+                        spawned.maxHp = Math.max(1, Math.round(spawned.maxHp * 0.5));
+                        spawned.hp = spawned.maxHp;
+                        spawned.bufferHp = spawned.maxHp;
+                        this.drawEnemyBar(spawned);
+                    }
+                }
+            }
             if (this.hasEndlessAffix('volatileFoes')) {
                 for (const other of [...this.enemies]) {
                     if (Math.hypot(other.x - deathX, (this.LANE_Y + other.yOffset) - deathY) <= 105) {
@@ -7431,6 +8297,9 @@ export class GamePrototype extends Component {
         if (
             !this.enemies.includes(enemy) ||
             enemy.type === 'siegeCart' ||
+            enemy.type === 'boneGiant' ||
+            enemy.type === 'skeletonKing' ||
+            enemy.boss ||
             enemy.heroKnockbackCooldown > 0 ||
             !Number.isFinite(distance) ||
             distance <= 0
@@ -7796,6 +8665,9 @@ export class GamePrototype extends Component {
                 case 'knight':
                     frames = this.resolveAnimFrames(this.roundTableKnightAttackFrames, 'round_table_knight_attack');
                     break;
+                case 'giant':
+                    frames = this.resolveAnimFrames(this.templeGiantAttackFrames, 'temple_giant_attack');
+                    break;
             }
             if (frames.length > 0) {
                 const progress = 1 - soldier.anim.attackTimer / Math.max(0.001, soldier.anim.attackDuration);
@@ -7825,10 +8697,13 @@ export class GamePrototype extends Component {
                 case 'knight':
                     frames = this.resolveAnimFrames(this.roundTableKnightWalkFrames, 'round_table_knight_walk');
                     break;
+                case 'giant':
+                    frames = this.resolveAnimFrames(this.templeGiantWalkFrames, 'temple_giant_walk');
+                    break;
             }
             if (frames.length > 0) {
                 soldier.animFrameTimer += dt;
-                const frameStep = soldier.type === 'heavy' ? 0.16 : 0.14;
+                const frameStep = soldier.type === 'giant' ? 0.18 : soldier.type === 'heavy' ? 0.16 : 0.14;
                 if (soldier.animFrameTimer >= frameStep) {
                     const steps = Math.floor(soldier.animFrameTimer / frameStep);
                     soldier.animFrameTimer %= frameStep;
@@ -7863,8 +8738,11 @@ export class GamePrototype extends Component {
         const sprite = enemy.body.getComponent(Sprite);
         if (!sprite) return;
 
-        const prefix = this.getEnemyAnimPrefix(enemy.type);
+        const prefix = this.getEnemyAnimPrefix(enemy.type, enemy.kingTier ?? 1);
         let targetFrame: SpriteFrame | null = null;
+        const fallbackFrame = enemy.type === 'skeletonKing'
+            ? (this.animFramesMap.get(`${prefix}_walk`)?.[0] || this.getEnemyFrame(enemy.type, enemy.elite))
+            : this.getEnemyFrame(enemy.type, enemy.elite);
 
         if (enemy.anim.attackTimer > 0) {
             enemy.animFrameTimer = 0;
@@ -7876,7 +8754,7 @@ export class GamePrototype extends Component {
                 const idx = Math.max(0, Math.min(frames.length - 1, Math.floor(progress * frames.length)));
                 targetFrame = frames[idx];
             } else {
-                targetFrame = this.getEnemyFrame(enemy.type, enemy.elite);
+                targetFrame = fallbackFrame;
             }
         } else if (enemy.anim.isMoving) {
             const frames = this.resolveAnimFrames(undefined, `${prefix}_walk`);
@@ -7892,12 +8770,12 @@ export class GamePrototype extends Component {
             } else {
                 enemy.animFrameTimer = 0;
                 enemy.animFrameIndex = 0;
-                targetFrame = this.getEnemyFrame(enemy.type, enemy.elite);
+                targetFrame = fallbackFrame;
             }
         } else {
             enemy.animFrameTimer = 0;
             enemy.animFrameIndex = 0;
-            targetFrame = this.getEnemyFrame(enemy.type, enemy.elite);
+            targetFrame = fallbackFrame;
         }
 
         if (targetFrame) {
@@ -8128,6 +9006,98 @@ export class GamePrototype extends Component {
         this.playSfx('sfx_skill_horn', { cooldown: 0.1, volume: 0.85, fallback: () => this.sound.playHeroVolley() });
         this.refreshCurrencyUI('silver');
         this.showMessage('战地鼓舞！全军攻速 +35%（10秒）', THEME.HIGHLIGHT_GOLD);
+    }
+
+    private activateEnemyTaunt() {
+        if (this.isGameOver || this.modalOpen || this.sceneMode !== 'battle' || this.tauntActivated) return;
+        this.tauntActivated = true;
+
+        if (this.waveActive) {
+            const remainingCount = this.waveRemaining + this.enemies.length;
+            if (remainingCount > 0) {
+                this.waveRemaining += remainingCount;
+                this.waveSpawnTotal += remainingCount;
+                this.refreshStageProgressUI();
+            }
+        }
+
+        for (const enemy of this.enemies) {
+            enemy.speed *= 1.5;
+            enemy.attackCooldown /= 1.5;
+            if (enemy.attackCd > 0) enemy.attackCd /= 1.5;
+            this.createEnemyFrenzyAura(enemy);
+        }
+
+        this.suppressUnitWalkPose(this.hero.anim, 0.62);
+        this.triggerUnitAttack(this.hero.anim, 'taunt', 0.62, this.hero.facingRight ? 1 : -1);
+        this.duckBgm(0.7);
+        this.playSfx('sfx_skill_horn', {
+            key: 'enemy_taunt',
+            cooldown: 0.2,
+            volume: 1.0,
+            fallback: () => this.sound.playHeroVolley()
+        });
+        this.refreshEnemyTauntButton();
+        this.showMessage('一键嘲讽！本局剩余敌军狂暴：移速/攻速 +50%，数量翻倍', THEME.ENEMY_RED);
+    }
+
+    private createEnemyFrenzyAura(enemy: EnemyData) {
+        if (!enemy.node?.isValid) return;
+        const existing = enemy.node.getChildByName('FrenzyAura');
+        if (existing?.isValid) return;
+
+        const aura = this.createNode(enemy.node, 'FrenzyAura', 0, 0);
+        aura.setSiblingIndex(0);
+        const graphics = aura.addComponent(Graphics);
+        const radius = enemy.boss ? 58 : enemy.elite ? 44 : 36;
+        const ringY = radius * 0.68;
+
+        graphics.strokeColor = new Color(255, 62, 24, 220);
+        graphics.lineWidth = 3.2;
+        graphics.ellipse(0, 0, radius, ringY);
+        graphics.stroke();
+
+        for (let i = 0; i < 10; i++) {
+            const angle = i * Math.PI * 2 / 10;
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+            const baseX = cos * radius;
+            const baseY = sin * ringY;
+            const tipX = cos * (radius + 16);
+            const tipY = sin * (ringY + 10);
+            const tangentX = -sin * 5;
+            const tangentY = cos * 4;
+            graphics.fillColor = i % 2 === 0
+                ? new Color(255, 116, 30, 230)
+                : new Color(255, 190, 48, 210);
+            graphics.moveTo(baseX - tangentX, baseY - tangentY);
+            graphics.lineTo(tipX, tipY);
+            graphics.lineTo(baseX + tangentX, baseY + tangentY);
+            graphics.close();
+            graphics.fill();
+        }
+
+        graphics.strokeColor = new Color(255, 212, 76, 190);
+        graphics.lineWidth = 1.8;
+        graphics.ellipse(0, 0, radius * 0.82, ringY * 0.82);
+        graphics.stroke();
+    }
+
+    private updateEnemyFrenzyAura(enemy: EnemyData, dt: number) {
+        if (!this.tauntActivated || !enemy.node?.isValid) return;
+        const aura = enemy.node.getChildByName('FrenzyAura');
+        if (!aura?.isValid) return;
+        aura.angle = (aura.angle + dt * 82) % 360;
+        const pulse = 1 + Math.sin(aura.angle * Math.PI / 90) * 0.07;
+        aura.setScale(pulse, pulse, 1);
+    }
+
+    private refreshEnemyTauntButton() {
+        if (this.tauntLabel?.isValid) {
+            this.tauntLabel.string = this.tauntActivated ? '已嘲讽' : '一键嘲讽';
+            this.tauntLabel.color = this.tauntActivated ? THEME.TEXT_WARM_GRAY : THEME.TEXT_WARM_WHITE;
+        }
+        this.setButtonState(this.tauntButton, this.tauntActivated ? 'disabled' : 'available');
     }
 
     private refreshBattleDefenseButtons() {
@@ -8485,7 +9455,9 @@ export class GamePrototype extends Component {
 
     private refreshBossHud() {
         if (!this.bossHudPanel || !this.bossHudPanel.isValid || !this.bossHudBar) return;
-        const activeBoss = this.enemies.find(e => e.boss && e.hp > 0 && e.node?.isValid) ?? null;
+        const activeBoss = this.enemies.find(e => e.boss && !e.kingIsClone && e.hp > 0 && e.node?.isValid)
+            ?? this.enemies.find(e => e.boss && e.hp > 0 && e.node?.isValid)
+            ?? null;
         if (!activeBoss) {
             if (this.bossHudPanel.active) this.bossHudPanel.active = false;
             this.bossHudLastHp = -1;
@@ -8494,16 +9466,24 @@ export class GamePrototype extends Component {
         }
         if (!this.bossHudPanel.active) this.bossHudPanel.active = true;
         const hpInt = Math.max(0, Math.ceil(activeBoss.hp));
+        const shieldInt = Math.max(0, Math.ceil(activeBoss.kingBoneShield ?? 0));
         const maxHpInt = Math.max(1, Math.ceil(activeBoss.maxHp));
-        if (this.bossHudLastHp === hpInt && this.bossHudLastMaxHp === maxHpInt) return;
-        this.bossHudLastHp = hpInt;
+        if (this.bossHudLastHp === hpInt + shieldInt * 100000 && this.bossHudLastMaxHp === maxHpInt) return;
+        this.bossHudLastHp = hpInt + shieldInt * 100000;
         this.bossHudLastMaxHp = maxHpInt;
 
         if (this.bossHudNameLabel?.isValid) {
-            this.bossHudNameLabel.string = `BOSS · ${activeBoss.bossName ?? '暗黑魔君'}`;
+            if (activeBoss.type === 'skeletonKing' && activeBoss.kingAffixes && activeBoss.kingAffixes.length > 0) {
+                const tags = activeBoss.kingAffixes.map(a => SKELETON_KING_AFFIX_LABELS[a].name).join('·');
+                this.bossHudNameLabel.string = `${activeBoss.bossName ?? '骷髅王'} [${tags}]`;
+            } else {
+                this.bossHudNameLabel.string = `BOSS · ${activeBoss.bossName ?? '暗黑魔君'}`;
+            }
         }
         if (this.bossHudHpLabel?.isValid) {
-            this.bossHudHpLabel.string = `${hpInt} / ${maxHpInt}`;
+            this.bossHudHpLabel.string = shieldInt > 0
+                ? `${hpInt} (+${shieldInt}) / ${maxHpInt}`
+                : `${hpInt} / ${maxHpInt}`;
         }
         const g = this.bossHudBar.getComponent(Graphics);
         if (!g) return;
@@ -8515,16 +9495,25 @@ export class GamePrototype extends Component {
         g.roundRect(-width / 2, -height / 2, width, height, 5);
         g.fill();
         if (ratio > 0) {
-            g.fillColor = ratio <= 0.5 ? new Color(235, 72, 54, 255) : new Color(214, 48, 48, 255);
+            g.fillColor = activeBoss.type === 'skeletonKing'
+                ? (ratio <= 0.35 ? new Color(255, 82, 168, 255) : new Color(168, 64, 212, 255))
+                : (ratio <= 0.5 ? new Color(235, 72, 54, 255) : new Color(214, 48, 48, 255));
             g.roundRect(-width / 2 + 2, -height / 2 + 2, Math.max(4, (width - 4) * ratio), height - 4, 4);
             g.fill();
         }
-        // 阶段刻度线（25% / 50% 半血号角 / 75%）
+        if (shieldInt > 0) {
+            const shieldRatio = Math.max(0, Math.min(1, shieldInt / Math.max(1, activeBoss.maxHp)));
+            g.fillColor = new Color(99, 179, 237, 210);
+            g.roundRect(-width / 2 + 2, -height / 2 + 2, Math.max(4, (width - 4) * shieldRatio), height - 4, 4);
+            g.fill();
+        }
+        // 阶段刻度线（骷髅王：35% 狂暴 / 60% 阶段二；常规 Boss：25% / 50% / 75%）
+        const marks = activeBoss.type === 'skeletonKing' ? [0.35, 0.6] : [0.25, 0.5, 0.75];
         g.strokeColor = new Color(255, 224, 152, 220);
         g.lineWidth = 2;
-        for (const mark of [0.25, 0.5, 0.75]) {
+        for (const mark of marks) {
             const mx = -width / 2 + width * mark;
-            const halfH = mark === 0.5 ? height / 2 + 2 : height / 2 - 2;
+            const halfH = (mark === 0.5 || mark === 0.35) ? height / 2 + 2 : height / 2 - 2;
             g.moveTo(mx, -halfH);
             g.lineTo(mx, halfH);
         }
@@ -8541,7 +9530,6 @@ export class GamePrototype extends Component {
         this.refreshStageProgressUI();
         this.drawGateBar();
         this.refreshSkillCooldowns();
-        this.refreshWeaponUI();
         this.refreshBossHud();
     }
 
@@ -8560,7 +9548,7 @@ export class GamePrototype extends Component {
 
     private refreshHeroUpgradeUI() {
         if (!this.upgradeLabel || !this.hero) return;
-        if (this.hero.level < 5) {
+        if (this.hero.level < this.getHeroUpgradeMaxLevel()) {
             const cost = this.HERO_UPGRADE_COSTS[this.hero.level - 1];
             this.upgradeLabel.string = `英雄升级 Lv.${this.hero.level} → ${this.hero.level + 1} (${cost}银)`;
             this.setButtonState(this.upgradeButton, this.silver >= cost ? 'available' : 'disabled');
@@ -8568,25 +9556,6 @@ export class GamePrototype extends Component {
             this.upgradeLabel.string = '英雄已满级';
             this.setButtonState(this.upgradeButton, 'selected');
         }
-    }
-
-    private refreshWeaponUI() {
-        if (this.weaponIconNode) this.drawWeaponStateIcon(this.weaponIconNode, this.weapon);
-        this.refreshWeaponStatusUI();
-    }
-
-    private refreshWeaponStatusUI() {
-        if (!this.weaponLabel) return;
-        const weaponName = this.getWeaponDisplayName(this.weapon);
-        const stance = this.weapon === 'hammer'
-            ? (this.heroCombatStance === 'melee' ? '破甲震荡' : '连锁落雷')
-            : this.weapon === 'blade'
-                ? (this.heroCombatStance === 'melee' ? '近战斩击' : '远程刀波')
-                : (this.heroCombatStance === 'melee' ? '拳头近战' : '散弹远程');
-        const canSwitch = this.getUnlockedWeapons().length > 1;
-        const weaponAction = canSwitch ? '点击切换武器' : '营地解锁新武器后可切换';
-        this.weaponLabel.string = `${weaponName} · ${stance}\n${weaponAction}`;
-        this.setButtonState(this.weaponButton, canSwitch ? 'available' : 'disabled');
     }
 
     private refreshSkillCooldowns(skills?: ReadonlySet<SkillType>) {
@@ -8649,11 +9618,13 @@ export class GamePrototype extends Component {
     private refreshStageProgressUI() {
         if (!this.infoLabel?.isValid || !this.progressBar?.isValid) return;
         const affixNames = this.endlessAffixes.map((id) => ENDLESS_AFFIXES[id].name).join('·');
-        const stageTitle = this.endlessMode
-            ? `无尽守城 · 第 ${this.wave} 波${affixNames ? ` [${affixNames}]` : ''}`
-            : this.dailyChallengeMode
-                ? `每日挑战 · 波 ${this.wave}/${DAILY_CHALLENGE_WAVES}${affixNames ? ` [${affixNames}]` : ''}`
-                : `第 ${this.currentStage} 关 ${this.STAGE_NAMES[this.currentStage - 1]} · 波 ${this.wave}/${this.wavesPerStage()}`;
+        const stageTitle = this.throneRaidMode
+            ? `王座讨伐 · Lv.${this.throneRaidTier} 骷髅王`
+            : this.endlessMode
+                ? `无尽守城 · 第 ${this.wave} 波${affixNames ? ` [${affixNames}]` : ''}`
+                : this.dailyChallengeMode
+                    ? `每日挑战 · 波 ${this.wave}/${DAILY_CHALLENGE_WAVES}${affixNames ? ` [${affixNames}]` : ''}`
+                    : `第 ${this.currentStage} 关 ${this.STAGE_NAMES[this.currentStage - 1]} · 波 ${this.wave}/${this.wavesPerStage()}`;
         this.infoLabel.string = stageTitle;
 
         const progressGraphics = this.progressBar.getComponent(Graphics) || this.progressBar.addComponent(Graphics);
@@ -8775,6 +9746,36 @@ export class GamePrototype extends Component {
             .start();
     }
 
+    private settleEndlessRun(): { deltaReward: number; isNewRecord: boolean } {
+        this.flushPendingCurrencies();
+        const totalReward = 100 + this.wave * 35;
+        const deltaReward = Math.max(0, totalReward - this.endlessSettledGold);
+        const isNewRecord = this.wave > this.save.highestEndlessWave;
+        this.save.gold += deltaReward;
+        this.endlessSettledGold += deltaReward;
+        this.save.highestEndlessWave = Math.max(this.save.highestEndlessWave, this.wave);
+        if (this.wave > 0) {
+            if (!this.save.endlessRankHistory) this.save.endlessRankHistory = [];
+            if (this.endlessRunHistoryEntry) {
+                this.endlessRunHistoryEntry.wave = Math.max(this.endlessRunHistoryEntry.wave, this.wave);
+                this.endlessRunHistoryEntry.weapon = this.weapon;
+            } else {
+                const entry = {
+                    wave: this.wave,
+                    date: this.getLocalDateString(),
+                    weapon: this.weapon
+                };
+                this.endlessRunHistoryEntry = entry;
+                this.save.endlessRankHistory.push(entry);
+            }
+            this.save.endlessRankHistory.sort((a, b) => b.wave - a.wave);
+            this.save.endlessRankHistory = this.save.endlessRankHistory.slice(0, 10);
+        }
+        this.savePersistentData();
+        this.syncEndlessWaveToDouyinCloud(this.save.highestEndlessWave);
+        return { deltaReward, isNewRecord };
+    }
+
     private endGame() {
         if (this.isGameOver) return;
         this.flushPendingCurrencies();
@@ -8784,31 +9785,7 @@ export class GamePrototype extends Component {
         this.setLabelColor(this.resultTitle, THEME.ENEMY_RED);
         let rewardText = '';
         if (this.endlessMode) {
-            const totalReward = 100 + this.wave * 35;
-            const deltaReward = Math.max(0, totalReward - this.endlessSettledGold);
-            const isNewRecord = this.wave > this.save.highestEndlessWave;
-            this.save.gold += deltaReward;
-            this.endlessSettledGold += deltaReward;
-            this.save.highestEndlessWave = Math.max(this.save.highestEndlessWave, this.wave);
-            if (this.wave > 0) {
-                if (!this.save.endlessRankHistory) this.save.endlessRankHistory = [];
-                if (this.endlessRunHistoryEntry) {
-                    this.endlessRunHistoryEntry.wave = Math.max(this.endlessRunHistoryEntry.wave, this.wave);
-                    this.endlessRunHistoryEntry.weapon = this.weapon;
-                } else {
-                    const entry = {
-                        wave: this.wave,
-                        date: this.getLocalDateString(),
-                        weapon: this.weapon
-                    };
-                    this.endlessRunHistoryEntry = entry;
-                    this.save.endlessRankHistory.push(entry);
-                }
-                this.save.endlessRankHistory.sort((a, b) => b.wave - a.wave);
-                this.save.endlessRankHistory = this.save.endlessRankHistory.slice(0, 10);
-            }
-            this.savePersistentData();
-            this.syncEndlessWaveToDouyinCloud(this.save.highestEndlessWave);
+            const { deltaReward, isNewRecord } = this.settleEndlessRun();
             rewardText = `\n无尽结算金币 +${deltaReward} · 最高纪录 ${this.save.highestEndlessWave} 波${isNewRecord ? '（新纪录！）' : ''}`;
         } else {
             this.savePersistentData();

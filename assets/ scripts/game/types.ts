@@ -29,13 +29,14 @@ export interface HeroSkinConfig {
     desc: string;
     unlockDesc: string;
     tint: Color;
+    accentColor: Color;
     auraColor: Color;
     hasAura: boolean;
 }
 export type SkillType = 'shotgunBlast' | 'arrowRain' | 'iceRing' | 'kingHorn' | 'firewave' | 'inferno' | 'randomSummon';
 export type ProjectileVisual = 'default' | 'shotgunBlast' | 'firewave';
-export type SoldierType = 'infantry' | 'archer' | 'spearman' | 'heavy' | 'healer' | 'knight';
-export type SoldierSynergyId = 'shieldSpear' | 'holyCrusade' | 'archerNetwork';
+export type SoldierType = 'infantry' | 'archer' | 'spearman' | 'heavy' | 'healer' | 'knight' | 'giant';
+export type SoldierSynergyId = 'shieldSpear' | 'holyCrusade' | 'archerNetwork' | 'titanBastion';
 
 export interface SoldierSynergyConfig {
     id: SoldierSynergyId;
@@ -54,7 +55,26 @@ export type EnemyType =
     | 'imp'
     | 'drum'
     | 'necromancer'
-    | 'siegeCart';
+    | 'siegeCart'
+    | 'boneGiant'
+    | 'skeletonKing';
+
+export type SkeletonKingAffix = 'lifesteal' | 'thorns' | 'blinkStrike' | 'mirrorClone';
+
+export interface SkeletonKingEvolution {
+    tier: number;
+    title: string;
+    hpMult: number;
+    atkMult: number;
+    drBonus: number;
+    extraShieldPct: number;
+    cdMult: number;
+    speedBonus: number;
+    scaleBonus: number;
+    rewardMult: number;
+    skillPhase: number;
+    extraAffixesCount: number;
+}
 export type SkillSlot = 0 | 1;
 export type PermanentUpgrade = 'health' | 'attack' | 'weapon' | 'skill' | 'legion' | 'fortress';
 
@@ -123,7 +143,8 @@ export type AchievementMetric =
     | 'threeStarStages'
     | 'totalResonances'
     | 'totalBossKills'
-    | 'enemyMilestonesCount';
+    | 'enemyMilestonesCount'
+    | 'skeletonKingMaxTier';
 
 export interface AchievementConfig {
     id: string;
@@ -163,10 +184,12 @@ export type ModalType =
     | 'heroSkins'
     | 'roguelikeUpgrade'
     | 'roguelikeOverview'
-    | 'endlessRank';
+    | 'endlessRank'
+    | 'throneRaid';
 
 export type AttackAnimStyle =
     | 'none'
+    | 'taunt'
     | 'punch'
     | 'blade'
     | 'hammer'
@@ -203,6 +226,7 @@ export interface UnitAnimState {
     walkBlend: number;
     dustTimer: number;
     dustOffsetY: number;
+    baseTint?: Color;
 }
 
 export interface FootDustParticle {
@@ -287,6 +311,27 @@ export interface EnemyData {
     bossSmashCd?: number;
     bossSmashChargeTimer?: number;
     bossSmashWarningNode?: Node | null;
+    kingTier?: number;
+    kingTitle?: string;
+    kingPhase?: 1 | 2 | 3;
+    kingAttackCount?: number;
+    kingBoneShield?: number;
+    kingMaxBoneShield?: number;
+    kingSummonCd?: number;
+    kingSpearCd?: number;
+    kingPressureCd?: number;
+    kingBlinkCd?: number;
+    kingRageTriggered?: boolean;
+    kingReviveUsed?: boolean;
+    kingReviveTimer?: number;
+    kingReapStacks?: number;
+    kingReapHealCd?: number;
+    kingCloneTriggered?: boolean;
+    kingIsClone?: boolean;
+    kingAffixes?: SkeletonKingAffix[];
+    kingThornsCd?: number;
+    kingAuraNode?: Node | null;
+    kingReviveNode?: Node | null;
     slowTimer: number;
     stunTimer?: number;
     stunNode?: Node | null;
@@ -296,6 +341,7 @@ export interface EnemyData {
     supportCd: number;
     displayScale: number;
     attackCd: number;
+    giantAttackCount?: number;
     node: Node;
     body: Node;
     bar: Node;
@@ -376,6 +422,8 @@ export interface SaveData {
     unlockedHeroes?: HeroId[];
     heroShards?: Partial<Record<HeroId, number>>;
     totalAdsWatched?: number;
+    gameSpeedAdUnlockCount?: number;
+    heroAutoMoveAdUnlockCount?: number;
     equippedHeroSkin?: HeroSkinId;
     healthLevel: number;
     attackLevel: number;
@@ -413,6 +461,11 @@ export interface SaveData {
     enemyKills?: Partial<Record<EnemyType, number>>;
     enemyMilestoneClaimed?: Partial<Record<EnemyType, number[]>>;
     endlessRankHistory?: { wave: number; date: string; weapon: WeaponType }[];
+    skeletonKingTier?: number;
+    skeletonKingMaxTier?: number;
+    skeletonKingMilestonesClaimed?: number[];
+    dailyKingAttempts?: number;
+    dailyKingDate?: string;
 }
 
 export interface DouyinRewardedVideoAd {

@@ -3,5 +3,8 @@
   "uuid": "f047c834-085e-40ce-88c3-1dbb1d911aa7",
   "creator": {
     "version": "3.8.8"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
   }
 }
