@@ -35,8 +35,8 @@ export interface HeroSkinConfig {
 }
 export type SkillType = 'shotgunBlast' | 'arrowRain' | 'iceRing' | 'kingHorn' | 'firewave' | 'inferno' | 'randomSummon';
 export type ProjectileVisual = 'default' | 'shotgunBlast' | 'firewave';
-export type SoldierType = 'infantry' | 'archer' | 'spearman' | 'heavy' | 'healer' | 'knight' | 'giant';
-export type SoldierSynergyId = 'shieldSpear' | 'holyCrusade' | 'archerNetwork' | 'titanBastion';
+export type SoldierType = 'infantry' | 'archer' | 'spearman' | 'heavy' | 'healer' | 'knight' | 'giant' | 'bomber';
+export type SoldierSynergyId = 'shieldSpear' | 'holyCrusade' | 'archerNetwork' | 'titanBastion' | 'siegeWorkshop';
 
 export interface SoldierSynergyConfig {
     id: SoldierSynergyId;

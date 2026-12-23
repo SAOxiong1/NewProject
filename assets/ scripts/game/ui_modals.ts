@@ -9,8 +9,11 @@ import {
     DAILY_WEEK_CHESTS,
     ENDLESS_AFFIXES,
     ENDLESS_UNLOCK_STAGE,
+    FROST_RIFT_START_STAGE,
+    getStageEnvAffixes,
     HERO_ROSTER,
     HERO_SKINS,
+    MAX_CAMPAIGN_STAGE,
     SIGN_IN_ITEMS,
     SIGN_IN_REWARDS,
     SKELETON_KING_AFFIX_LABELS,
@@ -289,7 +292,7 @@ export function openStageSelectModalView(ctx: StageSelectModalContext) {
 
     const starsMap = save.stageStars || {};
     let totalStars = 0;
-    for (let s = 1; s <= 30; s++) {
+    for (let s = 1; s <= MAX_CAMPAIGN_STAGE; s++) {
         totalStars += starsMap[s] || 0;
     }
 
@@ -299,10 +302,19 @@ export function openStageSelectModalView(ctx: StageSelectModalContext) {
         const row = Math.floor(index / 2);
         const x = column === 0 ? -164 : 164;
         const y = 376 - row * 90;
-        const unlocked = stage <= Math.min(30, save.maxCompletedStage + 1);
+        const unlocked = stage <= Math.min(MAX_CAMPAIGN_STAGE, save.maxCompletedStage + 1);
         const isCurrent = stage === ctx.currentStage && !ctx.endlessMode;
         const stars = starsMap[stage] || 0;
         const starText = stars > 0 ? `${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}` : '☆☆☆';
+        const envAffixes = getStageEnvAffixes(stage);
+        const envTag = envAffixes.length === 2
+            ? ' [霜火]'
+            : envAffixes[0] === 'blizzard'
+                ? ' [暴雪]'
+                : envAffixes[0] === 'scorch'
+                    ? ' [灼烧]'
+                    : '';
+        const stageName = ctx.stageNames[stage - 1] ?? `第${stage}关`;
         const btn = host.createStyledButton(
             panel,
             `Stage_${stage}`,
@@ -314,30 +326,33 @@ export function openStageSelectModalView(ctx: StageSelectModalContext) {
                 if (!unlocked) return;
                 ctx.onStartCampaign(stage);
             },
-            THEME.ALLY_GREEN
+            stage >= FROST_RIFT_START_STAGE ? THEME.SILVER_BLUE : THEME.ALLY_GREEN
         );
         const name = host.createLabel(btn.node, '', 0, 0, 14, THEME.TEXT_WARM_WHITE);
         name.string = unlocked
-            ? `${stage}. ${ctx.stageNames[stage - 1]}\n${stars > 0 ? starText : '未通关'}`
-            : `锁定 ${stage}. ${ctx.stageNames[stage - 1]}\n通关第 ${stage - 1} 关解锁`;
+            ? `${stage}. ${stageName}${envTag}\n${stars > 0 ? starText : '未通关'}`
+            : `锁定 ${stage}. ${stageName}${envTag}\n通关第 ${stage - 1} 关解锁`;
         name.lineHeight = 20;
         host.setButtonState(btn, !unlocked ? 'disabled' : (isCurrent ? 'selected' : 'normal'));
     }
 
+    const maxPage = Math.ceil(MAX_CAMPAIGN_STAGE / 10) - 1;
     const previous = host.createStyledButton(panel, 'PreviousPage', -200, -104, 150, 68, () => {
-        ctx.setStagePage(Math.max(0, ctx.stagePage - 1));
-        openStageSelectModalView({ ...ctx, stagePage: Math.max(0, ctx.stagePage - 1) });
+        const nextPage = Math.max(0, ctx.stagePage - 1);
+        ctx.setStagePage(nextPage);
+        openStageSelectModalView({ ...ctx, stagePage: nextPage });
     }, THEME.SILVER_BLUE);
     host.createLabel(previous.node, '上一页', 0, 0, 16, THEME.TEXT_WARM_WHITE);
     host.setButtonState(previous, ctx.stagePage > 0 ? 'normal' : 'disabled');
 
     const pageLabel = host.createLabel(panel, '', 0, -104, 16, THEME.TEXT_WARM_WHITE);
     const next = host.createStyledButton(panel, 'NextPage', 200, -104, 150, 68, () => {
-        ctx.setStagePage(Math.min(2, ctx.stagePage + 1));
-        openStageSelectModalView({ ...ctx, stagePage: Math.min(2, ctx.stagePage + 1) });
+        const nextPage = Math.min(maxPage, ctx.stagePage + 1);
+        ctx.setStagePage(nextPage);
+        openStageSelectModalView({ ...ctx, stagePage: nextPage });
     }, THEME.SILVER_BLUE);
     host.createLabel(next.node, '下一页', 0, 0, 16, THEME.TEXT_WARM_WHITE);
-    host.setButtonState(next, ctx.stagePage < 2 ? 'normal' : 'disabled');
+    host.setButtonState(next, ctx.stagePage < maxPage ? 'normal' : 'disabled');
 
     const endlessUnlocked = save.maxCompletedStage >= ENDLESS_UNLOCK_STAGE;
     const endless = host.createStyledButton(panel, 'EndlessEntry', -154, -200, 292, 76, () => ctx.onStartEndless(), THEME.GOLD_AMBER);
@@ -367,17 +382,18 @@ export function openStageSelectModalView(ctx: StageSelectModalContext) {
     );
     host.setButtonState(dailyBtn, dailyUnlocked ? (ctx.dailyChallengeClearedToday ? 'selected' : 'available') : 'disabled');
 
+    const maxStars = MAX_CAMPAIGN_STAGE * 3;
     const starBarPanel = host.createPanel(panel, 'StarProgressPanel', 0, -288, 620, 56, false, false);
-    const starTitle = host.createLabel(starBarPanel, `★ 战役总星级：${totalStars} / 90`, -178, 12, 15, THEME.HIGHLIGHT_GOLD);
+    const starTitle = host.createLabel(starBarPanel, `★ 战役总星级：${totalStars} / ${maxStars}`, -178, 12, 15, THEME.HIGHLIGHT_GOLD);
     starTitle.node.getComponent(UITransform)!.setContentSize(250, 24);
-    const starHint = host.createLabel(starBarPanel, '满血3★ · ≥60%血2★ · 通关1★', 132, 12, 13, THEME.TEXT_WARM_GRAY);
+    const starHint = host.createLabel(starBarPanel, '≥90%血3★ · ≥55%血2★ · 通关1★', 132, 12, 13, THEME.TEXT_WARM_GRAY);
     starHint.node.getComponent(UITransform)!.setContentSize(310, 24);
     const barNode = host.createNode(starBarPanel, 'StarBarTrack', 0, -13);
     const bg = barNode.addComponent(Graphics);
     bg.fillColor = new Color(18, 22, 30, 230);
     bg.roundRect(-292, -6, 584, 12, 6);
     bg.fill();
-    const fillW = Math.round(584 * Math.min(1, totalStars / 90));
+    const fillW = Math.round(584 * Math.min(1, totalStars / maxStars));
     if (fillW > 0) {
         bg.fillColor = THEME.GOLD_AMBER;
         bg.roundRect(-292, -6, Math.max(8, fillW), 12, 6);
@@ -385,8 +401,12 @@ export function openStageSelectModalView(ctx: StageSelectModalContext) {
     }
 
     const claimedChests = new Set(save.starChestsClaimed || []);
+    const chestCount = STAGE_STAR_CHESTS.length;
+    const chestSpacing = chestCount > 4 ? 124 : 156;
+    const chestStartX = -((chestCount - 1) * chestSpacing) / 2;
+    const chestWidth = chestCount > 4 ? 116 : 144;
     STAGE_STAR_CHESTS.forEach((chest, idx) => {
-        const cx = -234 + idx * 156;
+        const cx = chestStartX + idx * chestSpacing;
         const claimed = claimedChests.has(chest.stars);
         const canClaim = !claimed && totalStars >= chest.stars;
         const chestBtn = host.createStyledButton(
@@ -394,7 +414,7 @@ export function openStageSelectModalView(ctx: StageSelectModalContext) {
             `StarChest_${chest.stars}`,
             cx,
             -380,
-            144,
+            chestWidth,
             92,
             () => {
                 if (!canClaim) return;
@@ -408,15 +428,17 @@ export function openStageSelectModalView(ctx: StageSelectModalContext) {
             `${chest.stars}★ 宝箱\n+${chest.rewardGold}金\n${statusStr}`,
             0,
             0,
-            13,
+            chestCount > 4 ? 12 : 13,
             canClaim ? THEME.HIGHLIGHT_GOLD : THEME.TEXT_WARM_WHITE
         );
-        chestLbl.lineHeight = 22;
+        chestLbl.lineHeight = 21;
         host.setButtonState(chestBtn, claimed ? 'selected' : canClaim ? 'available' : 'disabled');
     });
 
-    title.string = `战役选关  ${ctx.stagePage + 1}/3`;
-    pageLabel.string = `最高通关：${save.maxCompletedStage}/30`;
+    title.string = ctx.stagePage === 3
+        ? `第四章 · 霜雪裂谷  ${ctx.stagePage + 1}/${maxPage + 1}`
+        : `战役选关  ${ctx.stagePage + 1}/${maxPage + 1}`;
+    pageLabel.string = `最高通关：${save.maxCompletedStage}/${MAX_CAMPAIGN_STAGE}`;
     host.setLayerRecursively(overlay);
 }
 

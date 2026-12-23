@@ -2,9 +2,9 @@
 
 # 《我的圆桌军团》实机测试总计划表
 
-> **更新时间**：2026-12-22
-> **适用基线**：Cocos Creator 3.8.8 / `build/bytedance-mini-game` / `SAVE_VERSION = 10`
-> **统计来源**：综合 `NEXT_STAGE_PLAN.md`、`AUDIO_PLAN.md`、`DOUYIN_RELEASE_PLAN.md`、`V1_1_EXPANSION_PLAN.md` 及 V1.1 / 多英雄实装进度（C、D 模块已实测通过）。
+> **更新时间**：2026-12-23
+> **适用基线**：Cocos Creator 3.8.8 / `build/bytedance-mini-game` / `SAVE_VERSION = 12`（含骷髅王、神庙巨人等 v12 内容）
+> **统计来源**：综合 `NEXT_STAGE_PLAN.md`、`AUDIO_PLAN.md`、`DOUYIN_RELEASE_PLAN.md`、`V1_1_EXPANSION_PLAN.md`、`SKELETON_KING_DESIGN.md` 及 V1.1 / 多英雄实装进度（C、D 模块已实测通过）。
 
 ---
 
@@ -17,7 +17,7 @@
   - [ ] 副测机：其他竖屏比例机型（重点覆盖 `414×896` 或 `390×844`）或 Android 抖音 App 真机
   - [ ] 可选：浏览器 `web-mobile` 预览（用于快速核对音效与 Console）
 - [ ] **P-4 准备两种存档状态**：
-  - [ ] **老档迁移态**：保留或写入 `version: 5 ~ 9` 的测试存档（验证升级至 `version: 10`）
+  - [ ] **老档迁移态**：保留或写入 `version: 5 ~ 11` 的测试存档（验证升级至 `version: 12`）
   - [ ] **清档新玩家态**：清空本机存档（验证新手引导、默认解锁状态与零报错）
 - [ ] **P-5 广告位说明**：当前 `assets/ scripts/game/config.ts` 中 `REWARDED_VIDEO_AD_UNIT_ID` 仍为占位符 `'replace-with-douyin-ad-unit-id'`，本次测试仅需验证**兜底提示正常且不误发奖**；真实广告回调发奖需待流量主开通并替换正式 ID 后补测。
 
@@ -28,7 +28,7 @@
 |     优先级     | 模块                         | 待测项数 | 核心关注点                                            | 预计耗时 | 状态 |
 | :------------: | :--------------------------- | :------: | :---------------------------------------------------- | :------: | :--: |
 |  **P0**  | A. 启动、包体与多端适配      |    5    | 冷启动、安全区（含 `414×896`）、切后台 30s 恢复    |  10 min  | [ ] |
-|  **P0**  | B. 存档迁移与持久化 (`v10`) |    4    | `v5~v9 → v10` 迁移、老玩家不重弹引导、冷重启保留 |  8 min  | [ ] |
+|  **P0**  | B. 存档迁移与持久化 (`v12`) |    4    | `v5~v11 → v12` 迁移、老玩家不重弹引导、冷重启保留 |  8 min  | [ ] |
 |  **P0**  | C. V1.1 与多英雄功能全测     |    20    | 每日挑战 2.0、成就/军衔、皮肤、战锤、2 新精英、4 新英雄 |  25 min  | [x] |
 |  **P1**  | D. 音频与打击感/VFX 精修     |    8    | 17 音效动态加载、新增 3 音、2x 混战外放、无障碍弱化   |  12 min  | [x] |
 |  **P1**  | E. 数值平衡与关卡体验复核    |    7    | 教学/正式 Boss、星级阈值 90%/55%、共鸣保底、银币曲线  |  15 min  | [ ] |
@@ -56,13 +56,13 @@
 
 ---
 
-### B. 存档迁移与持久化（`SAVE_VERSION = 10`）（P0）
+### B. 存档迁移与持久化（`SAVE_VERSION = 12`）（P0）
 
-- [ ] **B-1 老档迁移**：用 `v5 ~ v9` 老存档进入，确认自动升级至 `version: 10` 且不报错、不清空金币/关卡进度。
+- [ ] **B-1 老档迁移**：用 `v5 ~ v11` 老存档进入，确认自动升级至 `version: 12` 且不报错、不清空金币/关卡进度。
 - [ ] **B-2 默认字段回填**：
   - 已通关老玩家 `tutorialDone` 默认为 `true`，不重复弹新手引导；
   - 已通关关卡缺失星级时保底补 1 星；
-  - 新增字段（`honorPoints`、`totalResonances`、`totalBossKills`、`hammerUnlocked`、`equippedHeroSkin`）默认值正常。
+  - 新增字段（`honorPoints`、`totalResonances`、`totalBossKills`、`hammerUnlocked`、`equippedHeroSkin`、`skeletonKingTier`、`skeletonKingMaxTier`、`skeletonKingMilestonesClaimed`）默认值正常。
 - [ ] **B-3 新玩家清档流程**：清空存档重进，第 1 关新手引导（召唤步兵 → 走位 → 释放技能）完整走通，完成后重启不再弹出。
 - [ ] **B-4 冷重启持久化**：修改设置（BGM/SFX 开关、震屏减弱）、领奖、换皮肤/武器后强杀抖音进程重进，确认状态全部保留。
 

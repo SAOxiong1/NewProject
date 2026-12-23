@@ -45,6 +45,10 @@ import {
     DAILY_BONUS_AFFIX_KEYS,
     DAILY_BONUS_AFFIXES,
     ENDLESS_UNLOCK_STAGE,
+    FROST_RIFT_START_STAGE,
+    getStageEnvAffixes,
+    MAX_CAMPAIGN_STAGE,
+    type ChapterEnvAffix,
     BLADE_UNLOCK_COST,
     HAMMER_UNLOCK_COST,
     DAILY_CHALLENGE_UNLOCK_STAGE,
@@ -422,7 +426,9 @@ export class GamePrototype extends Component {
         '东墙烽火', '王庭回廊', '灰烬坡地', '断矛山口', '黑门突围',
         '暮色荒原', '遗忘营地', '白石峡谷', '王者大道', '深渊军团',
         '北境边墙', '骑士之誓', '烈焰前线', '最后守望', '炎魔攻城',
-        '破晓高地', '王者归来', '暗影之门', '圣盔谷终局', '中土决战'
+        '破晓高地', '王者归来', '暗影之门', '圣盔谷终局', '中土决战',
+        '霜雪裂口', '冰封栈道', '凛风哨所', '冻骨墓园', '极寒关隘',
+        '苍白冰桥', '暴雪祭坛', '裂谷王座', '霜渊终战', '极光凯旋'
     ];
 
     private getHeroMaxX(): number {
@@ -432,7 +438,7 @@ export class GamePrototype extends Component {
     }
     // 统一配置：需通关第几关解锁（0 表示开局自带）
     private readonly SOLDIER_UNLOCK_STAGE: Record<SoldierType, number> = {
-        infantry: 0, archer: 1, spearman: 2, heavy: 5, healer: 9, knight: 14, giant: 18
+        infantry: 0, archer: 1, spearman: 2, heavy: 5, healer: 9, knight: 14, giant: 18, bomber: 22
     };
     private readonly SKILL_UNLOCK_STAGE: Partial<Record<SkillType, number>> = {
         shotgunBlast: 0, arrowRain: 2, randomSummon: 5, iceRing: 6, kingHorn: 12
@@ -472,7 +478,8 @@ export class GamePrototype extends Component {
         heavy: { name: '重甲兵', cost: 25, hp: 285, damage: 38, range: 62, speed: 42, cooldown: 1.1, color: new Color(148, 154, 166), unlockStage: 5 },
         healer: { name: '治疗术师', cost: 35, hp: 92, damage: 0, range: 190, speed: 48, cooldown: 1.65, color: new Color(92, 186, 148), unlockStage: 9 },
         knight: { name: '圆桌骑士', cost: 50, hp: 390, damage: 66, range: 72, speed: 96, cooldown: 1.05, color: new Color(224, 178, 86), unlockStage: 14 },
-        giant: { name: '圣殿巨像', cost: 75, hp: 720, damage: 95, range: 88, speed: 30, cooldown: 1.85, color: new Color(218, 168, 88), unlockStage: 18 }
+        giant: { name: '圣殿巨像', cost: 75, hp: 720, damage: 95, range: 88, speed: 30, cooldown: 1.85, color: new Color(218, 168, 88), unlockStage: 18 },
+        bomber: { name: '矮人爆破手', cost: 45, hp: 148, damage: 72, range: 215, speed: 52, cooldown: 1.95, color: new Color(238, 128, 62), unlockStage: 22 }
     };
 
     private readonly UNIT_DISPLAY_SCALES: Record<'hero' | 'heroBlade' | SoldierType, number> = {
@@ -484,7 +491,8 @@ export class GamePrototype extends Component {
         heavy: 1.12,
         healer: 1.10,
         knight: 1.16,
-        giant: 1.42
+        giant: 1.42,
+        bomber: 1.02
     };
     private readonly WALK_PROFILES: Record<'hero' | SoldierType | EnemyType | 'boss', WalkAnimProfile> = {
         hero:     { leanAngle: 3.5 },
@@ -495,6 +503,7 @@ export class GamePrototype extends Component {
         healer:   { leanAngle: 2.2 },
         knight:   { leanAngle: 3.7 },
         giant:    { leanAngle: 1.6 },
+        bomber:   { leanAngle: 2.8 },
         club:     { leanAngle: 3.4 },
         spear:    { leanAngle: 3.3 },
         swordShield: { leanAngle: 2.5 },
@@ -785,6 +794,20 @@ export class GamePrototype extends Component {
     private tutorialBubbleLabel: Label | null = null;
     private tutorialFingerNode: Node | null = null;
     private tutorialAnimTime = 0;
+    private chapterEnvAffixes: ChapterEnvAffix[] = [];
+    private chapterEnvTimer = 0;
+    private chapterBlizzardActiveTimer = 0;
+    private chapterScorchTimer = 0;
+    private chapterEnvGraphics: Graphics | null = null;
+    private chapterEnvAnimTime = 0;
+    private frostBgSprite: SpriteFrame | null = null;
+    private frostWallSprite: SpriteFrame | null = null;
+    private frostCaveSprite: SpriteFrame | null = null;
+    private dwarfBomberSprite: SpriteFrame | null = null;
+    private frostBgmClip: AudioClip | null = null;
+    private chapter4Loading = false;
+    private chapter4Loaded = false;
+    private chapter4Bundle: AssetManager.Bundle | null = null;
     private stagePage = 0;
     private sound = new RetroSound();
     private readonly BGM_BASE_VOLUME = 0.42;
@@ -931,8 +954,9 @@ export class GamePrototype extends Component {
                 }
                 if (this.sceneMode === 'menu' && this.menuBgmClip && this.currentBgmClip !== this.menuBgmClip) {
                     this.setBgm(this.menuBgmClip);
-                } else if (this.sceneMode === 'battle' && this.battleBgmClip && this.currentBgmClip !== this.battleBgmClip) {
-                    this.setBgm(this.battleBgmClip);
+                } else if (this.sceneMode === 'battle') {
+                    const targetBgm = this.getActiveBattleBgmClip();
+                    if (targetBgm && this.currentBgmClip !== targetBgm) this.setBgm(targetBgm);
                 }
             });
         });
@@ -1792,7 +1816,7 @@ export class GamePrototype extends Component {
         this.setBgm(this.menuBgmClip);
         this.currentStage = Math.max(1, Math.min(
             this.save.selectedStage,
-            Math.min(30, this.save.maxCompletedStage + 1)
+            Math.min(MAX_CAMPAIGN_STAGE, this.save.maxCompletedStage + 1)
         ));
         this.endlessMode = false;
         this.dailyChallengeMode = false;
@@ -1840,7 +1864,7 @@ export class GamePrototype extends Component {
     }
 
     private changeMenuStage(direction: -1 | 1) {
-        const maxUnlockedStage = Math.min(30, this.save.maxCompletedStage + 1);
+        const maxUnlockedStage = Math.min(MAX_CAMPAIGN_STAGE, this.save.maxCompletedStage + 1);
         this.currentStage = Math.max(1, Math.min(maxUnlockedStage, this.currentStage + direction));
         this.save.selectedStage = this.currentStage;
         this.savePersistentData();
@@ -1866,10 +1890,92 @@ export class GamePrototype extends Component {
         this.menuHandles.startButton.node.setScale(scale, scale, 1);
     }
 
+    private isFrostRiftStage(): boolean {
+        return !this.endlessMode && !this.dailyChallengeMode && !this.throneRaidMode && this.currentStage >= FROST_RIFT_START_STAGE;
+    }
+
+    private getActiveBattleBgmClip(): AudioClip | null {
+        return this.isFrostRiftStage() && this.frostBgmClip ? this.frostBgmClip : this.battleBgmClip;
+    }
+
+    private loadChapter4Assets(onReady?: () => void) {
+        if (this.chapter4Loaded) {
+            onReady?.();
+            return;
+        }
+        if (this.chapter4Loading) return;
+        this.chapter4Loading = true;
+        assetManager.loadBundle('chapter4', (err, bundle) => {
+            if (!this.isValid) return;
+            if (err || !bundle) {
+                this.chapter4Loading = false;
+                console.warn('[GamePrototype] Failed to load chapter4 bundle:', err);
+                return;
+            }
+            this.chapter4Bundle = bundle;
+            let pending = 5;
+            const doneOne = () => {
+                pending--;
+                if (pending <= 0) {
+                    this.chapter4Loading = false;
+                    this.chapter4Loaded = true;
+                    onReady?.();
+                }
+            };
+            bundle.load('bg_frost/spriteFrame', SpriteFrame, (e, sf) => {
+                if (!e && sf && this.isValid) this.frostBgSprite = sf;
+                doneOne();
+            });
+            bundle.load('wall_frost/spriteFrame', SpriteFrame, (e, sf) => {
+                if (!e && sf && this.isValid) this.frostWallSprite = sf;
+                doneOne();
+            });
+            bundle.load('cave_frost/spriteFrame', SpriteFrame, (e, sf) => {
+                if (!e && sf && this.isValid) this.frostCaveSprite = sf;
+                doneOne();
+            });
+            bundle.load('dwarf_bomber/spriteFrame', SpriteFrame, (e, sf) => {
+                if (!e && sf && this.isValid) this.dwarfBomberSprite = sf;
+                doneOne();
+            });
+            bundle.load('bgm_frost', AudioClip, (e, clip) => {
+                if (!e && clip && this.isValid) this.frostBgmClip = clip;
+                doneOne();
+            });
+        });
+    }
+
+    private applyChapter4VisualsToActiveBattle() {
+        if (!this.isValid || this.sceneMode !== 'battle' || !this.isFrostRiftStage() || !this.world?.isValid) return;
+        if (this.frostBgSprite) {
+            for (let i = 0; i < 3; i++) {
+                const bgNode = this.world.getChildByName(`BackgroundImage${i}`);
+                const sp = bgNode?.getComponent(Sprite);
+                if (sp) sp.spriteFrame = this.frostBgSprite;
+            }
+        }
+        if (this.frostWallSprite) {
+            const gateNode = this.world.getChildByName('HelmsDeepGate');
+            const sp = gateNode?.getComponent(Sprite);
+            if (sp) sp.spriteFrame = this.getCleanUnitFrame(this.frostWallSprite);
+        }
+        if (this.frostCaveSprite) {
+            const caveNode = this.world.getChildByName('EnemyCave');
+            const sp = caveNode?.getComponent(Sprite);
+            if (sp) sp.spriteFrame = this.getCleanUnitFrame(this.frostCaveSprite);
+        }
+        if (this.frostBgmClip && this.currentBgmClip !== this.frostBgmClip) {
+            this.setBgm(this.frostBgmClip);
+        }
+    }
+
     private initGame() {
         this.sceneMode = 'battle';
         this.sfxLastPlayedAt.clear();
-        this.setBgm(this.battleBgmClip);
+        this.setBgm(this.getActiveBattleBgmClip());
+        if (this.isFrostRiftStage() && !this.chapter4Loaded) {
+            this.loadChapter4Assets(() => this.applyChapter4VisualsToActiveBattle());
+        }
         this.playStinger(this.battleStartClip, true);
         this.resetRunUpgrades();
         this.hideSkillRangePreview();
@@ -2019,6 +2125,7 @@ export class GamePrototype extends Component {
         this.world = this.createNode(gameRoot, 'BattleWorld');
         this.world.addComponent(UITransform).setContentSize(BATTLEFIELD_WIDTH, 1280);
         this.drawBattlefield();
+        this.initChapterEnvAtmosphere(gameRoot);
         this.createHero();
         this.createTouchLayer();
         this.createUI();
@@ -2072,7 +2179,8 @@ export class GamePrototype extends Component {
             bgGraphics.fill();
         }
 
-        if (this.bgSprite) {
+        const activeBgFrame = this.isFrostRiftStage() ? (this.frostBgSprite || this.bgSprite) : this.bgSprite;
+        if (activeBgFrame) {
             for (let i = 0; i < 3; i++) {
                 const extraLeft = i === 0 ? bgMarginX : 0;
                 const extraRight = i === 2 ? bgMarginX : 0;
@@ -2087,7 +2195,7 @@ export class GamePrototype extends Component {
                 imageNode.addComponent(UITransform).setContentSize(tileW, 1340);
                 const sprite = imageNode.addComponent(Sprite);
                 sprite.sizeMode = Sprite.SizeMode.CUSTOM;
-                sprite.spriteFrame = this.bgSprite;
+                sprite.spriteFrame = activeBgFrame;
                 if (i === 1) imageNode.setScale(-1, 1, 1);
                 imageNode.setSiblingIndex(1);
             }
@@ -2128,21 +2236,23 @@ export class GamePrototype extends Component {
             }
         }
 
+        const activeWallFrame = this.isFrostRiftStage() ? (this.frostWallSprite || this.wallSprite) : this.wallSprite;
         const gate = this.createNode(this.world, 'HelmsDeepGate', this.GATE_X, 95);
-        if (this.wallSprite) {
+        if (activeWallFrame) {
             gate.setPosition(BATTLEFIELD_LEFT + 145, 52);
             gate.addComponent(UITransform).setContentSize(330, 220);
             const sprite = gate.addComponent(Sprite);
             sprite.sizeMode = Sprite.SizeMode.CUSTOM;
-            sprite.spriteFrame = this.getCleanUnitFrame(this.wallSprite);
+            sprite.spriteFrame = this.getCleanUnitFrame(activeWallFrame);
             gate.setScale(1, 1, 1);
         } else {
             this.drawGateFallback(gate);
         }
 
+        const activeCaveFrame = this.isFrostRiftStage() ? (this.frostCaveSprite || this.caveSprite) : this.caveSprite;
         const cave = this.createNode(this.world, 'EnemyCave', ENEMY_CAVE_X, -22);
-        if (this.caveSprite) {
-            const cleanFrame = this.getCleanUnitFrame(this.caveSprite);
+        if (activeCaveFrame) {
+            const cleanFrame = this.getCleanUnitFrame(activeCaveFrame);
             const frameRect = cleanFrame.rect;
             const aspect = frameRect.width > 0 && frameRect.height > 0 ? frameRect.width / frameRect.height : 1456 / 861;
             const caveHeight = 210;
@@ -3366,7 +3476,7 @@ export class GamePrototype extends Component {
         this.resultReviveButton.node.active = false;
         this.resultNextBtnHandle = this.createStyledButton(this.resultNode, 'ResultNextButton', 204, -38, 186, 76, () => {
             if (this.endlessMode) this.startEndless();
-            else if (this.currentStage >= 30 && this.save.maxCompletedStage >= 30) this.startEndless();
+            else if (this.currentStage >= MAX_CAMPAIGN_STAGE && this.save.maxCompletedStage >= MAX_CAMPAIGN_STAGE) this.startEndless();
             else this.startCampaign(this.currentStage + 1);
         }, THEME.SILVER_BLUE, 84, 'secondarySlate');
         this.resultNextButton = this.resultNextBtnHandle.node;
@@ -3429,7 +3539,7 @@ export class GamePrototype extends Component {
         this.isVictoryResult = false;
         this.currentStage = Math.max(1, Math.min(
             this.save.selectedStage,
-            Math.min(30, this.save.maxCompletedStage + 1)
+            Math.min(MAX_CAMPAIGN_STAGE, this.save.maxCompletedStage + 1)
         ));
         this.weapon = this.resolveValidEquippedWeapon();
         this.initMainMenu();
@@ -3715,7 +3825,7 @@ export class GamePrototype extends Component {
             }
             return count;
         }
-        const soldierTypes: SoldierType[] = ['infantry', 'archer', 'spearman', 'heavy', 'healer', 'knight', 'giant'];
+        const soldierTypes: SoldierType[] = ['infantry', 'archer', 'spearman', 'heavy', 'healer', 'knight', 'giant', 'bomber'];
         return soldierTypes.filter((type) => this.isSoldierUnlocked(type)).length;
     }
 
@@ -4303,7 +4413,7 @@ export class GamePrototype extends Component {
     }
 
     private startCampaign(stage: number) {
-        if (stage < 1 || stage > 30 || stage > this.save.maxCompletedStage + 1) return;
+        if (stage < 1 || stage > MAX_CAMPAIGN_STAGE || stage > this.save.maxCompletedStage + 1) return;
         if (!this.tryConsumeStamina(STAMINA_COST_STAGE)) return;
         this.sound.unlock();
         this.closeModal();
@@ -4326,7 +4436,7 @@ export class GamePrototype extends Component {
         if (!this.tryConsumeStamina(STAMINA_COST_ENDLESS)) return;
         this.sound.unlock();
         this.closeModal();
-        this.currentStage = Math.max(5, Math.min(30, this.save.maxCompletedStage));
+        this.currentStage = Math.max(5, Math.min(MAX_CAMPAIGN_STAGE, this.save.maxCompletedStage));
         this.endlessMode = true;
         this.dailyChallengeMode = false;
         this.throneRaidMode = false;
@@ -4535,15 +4645,13 @@ export class GamePrototype extends Component {
     }
 
     private createSummonButtons(parent: Node) {
-        const types: SoldierType[] = ['infantry', 'archer', 'spearman', 'heavy', 'healer', 'knight', 'giant'];
-        const topXs = [-252, -84, 84, 252];
-        const bottomXs = [-228, 0, 228];
+        const types: SoldierType[] = ['infantry', 'archer', 'spearman', 'heavy', 'healer', 'knight', 'giant', 'bomber'];
+        const colXs = [-252, -84, 84, 252];
         const ys = [-59, -153];
         types.forEach((type, index) => {
-            const isTopRow = index < 4;
-            const btnX = isTopRow ? topXs[index] : bottomXs[index - 4];
-            const btnY = isTopRow ? ys[0] : ys[1];
-            const btnW = isTopRow ? 160 : 212;
+            const btnX = colXs[index % 4];
+            const btnY = ys[Math.floor(index / 4)];
+            const btnW = 160;
             const cfg = this.SOLDIER_CONFIG[type];
             const btn = this.createStyledButton(
                 parent,
@@ -4606,6 +4714,10 @@ export class GamePrototype extends Component {
         if (type === 'healer') return this.healingMageSprite || this.iceSprite;
         if (type === 'knight') return this.roundTableKnightSprite;
         if (type === 'giant') return this.templeGiantSprite || this.animFramesMap.get('temple_giant_walk')?.[0] || null;
+        if (type === 'bomber') {
+            if (!this.dwarfBomberSprite && !this.chapter4Loaded) this.loadChapter4Assets();
+            return this.dwarfBomberSprite || null;
+        }
         return null;
     }
 
@@ -5358,6 +5470,7 @@ export class GamePrototype extends Component {
         this.syncKingHornBuffAuras(safeDt);
         this.updateAutoCastSkills(safeDt);
         this.updateWave(safeDt);
+        this.updateChapterEnvAffixes(safeDt);
         this.updateHero(safeDt);
         this.updateBattleCamera(safeDt);
         this.updateSoldiers(safeDt);
@@ -5423,13 +5536,15 @@ export class GamePrototype extends Component {
                 void spawned;
                 const isSkeletonKingWave = boss && (
                     this.throneRaidMode ||
-                    (!this.endlessMode && !this.dailyChallengeMode && this.currentStage === 30) ||
+                    (!this.endlessMode && !this.dailyChallengeMode && (this.currentStage === 30 || this.currentStage === 40)) ||
                     (this.endlessMode && this.wave % 10 === 0)
                 );
                 if (isSkeletonKingWave) {
                     const kingTier = this.throneRaidMode
                         ? this.throneRaidTier
-                        : this.endlessMode ? (this.endlessKingCount + 1) : 1;
+                        : this.endlessMode
+                            ? (this.endlessKingCount + 1)
+                            : (this.currentStage === 40 ? 2 : 1);
                     if (this.endlessMode) this.endlessKingCount = kingTier;
                     this.createEnemy(true, true, 'skeletonKing', undefined, kingTier, false);
                 } else if (this.throneRaidMode) {
@@ -5738,7 +5853,7 @@ export class GamePrototype extends Component {
         this.stageClearReward = reward;
         this.save.gold += reward;
         this.save.maxCompletedStage = Math.max(this.save.maxCompletedStage, this.currentStage);
-        this.save.selectedStage = Math.min(30, this.currentStage + 1);
+        this.save.selectedStage = Math.min(MAX_CAMPAIGN_STAGE, this.currentStage + 1);
         // 若第 2 技能槽仍为空，且本次通关新解锁了可用技能，优先装入灵魂召唤
         if (!this.save.skillLoadout[1]) {
             const candidateSkills: SkillType[] = ['randomSummon', 'arrowRain', 'iceRing', 'kingHorn'];
@@ -5766,7 +5881,7 @@ export class GamePrototype extends Component {
         this.setLabelColor(this.resultTitle, THEME.HIGHLIGHT_GOLD);
         const unlocked = this.getUnlockSummary(this.currentStage);
         const deathPenaltyNote = this.heroDeaths > 0 ? `（阵亡${this.heroDeaths}次 -${Math.min(2, this.heroDeaths)}★）` : '';
-        this.resultDetail.string = `战役金币 +${reward} · 当前金币 ${this.save.gold}\n${unlocked || `通关进度 ${this.save.maxCompletedStage}/30 · 本关评价 ${stageStars}★${deathPenaltyNote}`}`;
+        this.resultDetail.string = `战役金币 +${reward} · 当前金币 ${this.save.gold}\n${unlocked || `通关进度 ${this.save.maxCompletedStage}/${MAX_CAMPAIGN_STAGE} · 本关评价 ${stageStars}★${deathPenaltyNote}`}`;
         if (this.resultDoubleRewardLabel) this.resultDoubleRewardLabel.string = `看广告双倍领取 +${reward}`;
         if (this.resultDoubleRewardButton) {
             const showDouble = !this.stageDoubleRewardUsed;
@@ -5774,7 +5889,7 @@ export class GamePrototype extends Component {
             this.updateDoubleRewardButtonPulse(showDouble);
         }
         if (this.resultReviveButton) this.resultReviveButton.node.active = false;
-        this.resultNextLabel.string = this.currentStage >= 30 ? '进入无尽' : '下一关';
+        this.resultNextLabel.string = this.currentStage >= MAX_CAMPAIGN_STAGE ? '进入无尽' : '下一关';
         this.resultNextButton.active = true;
         if (this.resultShareLabel) this.resultShareLabel.string = '炫耀战绩';
         this.setResultOverlayVisible(true);
@@ -5946,7 +6061,7 @@ export class GamePrototype extends Component {
             const unlocked = this.getUnlockSummary(this.currentStage);
             this.resultDetail.string =
                 `战役金币 +${this.stageClearReward * 2} · 当前金币 ${this.save.gold}\n` +
-                `${unlocked || `通关进度 ${this.save.maxCompletedStage}/30`}`;
+                `${unlocked || `通关进度 ${this.save.maxCompletedStage}/${MAX_CAMPAIGN_STAGE}`}`;
             if (this.resultDoubleRewardButton) {
                 this.resultDoubleRewardButton.node.active = false;
                 this.updateDoubleRewardButtonPulse(false);
@@ -6742,6 +6857,39 @@ export class GamePrototype extends Component {
                 }
                 this.drawSoldierStrike(soldier, new Color(245, 208, 118));
                 this.triggerScreenShake(0.12);
+            } else if (soldier.type === 'bomber') {
+                // 矮人爆破手：远程黑火药爆破弹（主目标破甲 100% + 范围溅射 65%）
+                this.triggerUnitAttack(soldier.anim, 'bowShot', 0.36, 1);
+                this.playSfx('sfx_skill_fire', { key: 'soldier_bomb', cooldown: 0.22, volume: 0.48, worldX: soldier.x });
+                const hasWorkshop = this.activeSynergies.has('siegeWorkshop');
+                const splashRadius = hasWorkshop ? 108 : 86;
+                const impactX = target.x;
+                const impactY = this.LANE_Y + target.yOffset;
+                const bombDmg = hasWorkshop ? soldierDamage * 1.15 : soldierDamage;
+                this.damageEnemy(target, bombDmg, true, true);
+                for (let j = this.enemies.length - 1; j >= 0; j--) {
+                    const enemy = this.enemies[j];
+                    if (enemy === target || enemy.hp <= 0) continue;
+                    if (Math.abs(enemy.x - impactX) <= splashRadius) {
+                        this.damageEnemy(enemy, bombDmg * 0.65, hasWorkshop, false);
+                    }
+                }
+                const blast = this.acquirePooledNode(this.gfxEffectPool, this.world, 'BomberBlast', impactX, impactY);
+                blast.setScale(0.65, 0.65, 1);
+                const bg = blast.getComponent(Graphics) || blast.addComponent(Graphics);
+                bg.clear();
+                bg.fillColor = new Color(255, 146, 52, 165);
+                bg.circle(0, 0, splashRadius * 0.55);
+                bg.fill();
+                bg.strokeColor = new Color(255, 224, 112, 220);
+                bg.lineWidth = 3;
+                bg.circle(0, 0, splashRadius * 0.62);
+                bg.stroke();
+                tween(blast)
+                    .to(0.24, { scale: new Vec3(1.25, 1.25, 1) })
+                    .call(() => { if (blast.isValid) this.recyclePooledNode(blast, this.gfxEffectPool); })
+                    .start();
+                this.triggerScreenShake(0.08);
             } else {
                 this.triggerUnitAttack(soldier.anim, 'infantrySlash', 0.24, 1);
                 this.playSfx('sfx_punch', { key: 'soldier_melee', cooldown: 0.12, volume: 0.4, worldX: soldier.x });
@@ -6795,7 +6943,7 @@ export class GamePrototype extends Component {
 
     private updateSoldierSynergies(announce: boolean) {
         const counts: Record<SoldierType, number> = {
-            infantry: 0, archer: 0, spearman: 0, heavy: 0, healer: 0, knight: 0, giant: 0
+            infantry: 0, archer: 0, spearman: 0, heavy: 0, healer: 0, knight: 0, giant: 0, bomber: 0
         };
         for (const s of this.soldiers) {
             if (s.hp > 0 && s.node?.isValid) counts[s.type]++;
@@ -6805,6 +6953,7 @@ export class GamePrototype extends Component {
         if ((counts.heavy >= 1 || counts.knight >= 1) && counts.healer >= 1) next.add('holyCrusade');
         if (counts.archer >= 3) next.add('archerNetwork');
         if (counts.giant >= 1 && (counts.heavy >= 1 || counts.healer >= 1)) next.add('titanBastion');
+        if (counts.bomber >= 1 && (counts.archer >= 2 || counts.knight >= 1)) next.add('siegeWorkshop');
 
         if (announce) {
             for (const id of next) {
@@ -8098,9 +8247,10 @@ export class GamePrototype extends Component {
 
             if (shouldMove) {
                 const slowScale = enemy.slowTimer > 0 ? 0.48 : 1;
+                const blizzardScale = this.chapterBlizzardActiveTimer > 0 ? 0.88 : 1;
                 const buffScale = enemy.buffTimer > 0 ? 1.25 : 1;
                 this.setUnitMoving(enemy.anim, true, moveDirection, enemy.slowTimer > 0 ? 0.55 : 1);
-                enemy.x += moveDirection * enemy.speed * slowScale * buffScale * dt;
+                enemy.x += moveDirection * enemy.speed * slowScale * blizzardScale * buffScale * dt;
                 enemy.x = Math.min(ENEMY_SPAWN_X, enemy.x);
                 enemy.node.setPosition(enemy.x, this.LANE_Y + enemy.yOffset);
             } else {
@@ -9615,16 +9765,120 @@ export class GamePrototype extends Component {
         }
     }
 
+    private initChapterEnvAtmosphere(gameRoot: Node) {
+        this.chapterEnvAffixes = (!this.endlessMode && !this.dailyChallengeMode && !this.throneRaidMode)
+            ? getStageEnvAffixes(this.currentStage)
+            : [];
+        this.chapterEnvTimer = 10;
+        this.chapterBlizzardActiveTimer = 0;
+        this.chapterScorchTimer = 12;
+        this.chapterEnvAnimTime = 0;
+        this.chapterEnvGraphics = null;
+        if (this.chapterEnvAffixes.length === 0) return;
+
+        const envNode = this.createNode(gameRoot, 'ChapterEnvOverlay', 0, 0);
+        envNode.addComponent(UITransform).setContentSize(720, 1280);
+        const g = envNode.addComponent(Graphics);
+        this.chapterEnvGraphics = g;
+        this.renderChapterEnvOverlay();
+        this.setLayerRecursively(envNode);
+    }
+
+    private updateChapterEnvAffixes(dt: number) {
+        if (this.chapterEnvAffixes.length === 0) return;
+        this.chapterEnvAnimTime += dt;
+        const hasBlizzard = this.chapterEnvAffixes.includes('blizzard');
+        const hasScorch = this.chapterEnvAffixes.includes('scorch');
+
+        if (hasBlizzard) {
+            if (this.chapterBlizzardActiveTimer > 0) {
+                this.chapterBlizzardActiveTimer = Math.max(0, this.chapterBlizzardActiveTimer - dt);
+            } else {
+                this.chapterEnvTimer -= dt;
+                if (this.chapterEnvTimer <= 0) {
+                    this.chapterEnvTimer = 14;
+                    this.chapterBlizzardActiveTimer = 4;
+                    this.showMessage('❄ 凛冬暴风雪来袭：敌军移速短暂降低', THEME.SILVER_BLUE);
+                }
+            }
+        }
+
+        if (hasScorch) {
+            this.chapterScorchTimer -= dt;
+            if (this.chapterScorchTimer <= 0) {
+                this.chapterScorchTimer = 13;
+                this.triggerChapterScorchPulse();
+            }
+        }
+
+        this.renderChapterEnvOverlay();
+    }
+
+    private triggerChapterScorchPulse() {
+        let hitCount = 0;
+        for (let i = this.enemies.length - 1; i >= 0; i--) {
+            const enemy = this.enemies[i];
+            if (!enemy || enemy.hp <= 0) continue;
+            // 仅灼烧前线进入交战区域的敌军
+            if (enemy.x <= ENEMY_SPAWN_X - 80) {
+                const burnDmg = Math.max(12, Math.round(enemy.maxHp * 0.04));
+                this.damageEnemy(enemy, burnDmg, true);
+                hitCount++;
+            }
+        }
+        if (hitCount > 0) {
+            this.showMessage('🔥 霜火裂谷喷发：前线敌军遭受灼烧！', new Color(255, 136, 72));
+            if (!this.save.reduceScreenShakeAndFlash) this.triggerScreenShake(0.25);
+        }
+    }
+
+    private renderChapterEnvOverlay() {
+        const g = this.chapterEnvGraphics;
+        if (!g?.isValid) return;
+        g.clear();
+        const hasBlizzard = this.chapterEnvAffixes.includes('blizzard');
+        const hasScorch = this.chapterEnvAffixes.includes('scorch');
+        const t = this.chapterEnvAnimTime;
+
+        if (hasBlizzard) {
+            const gustActive = this.chapterBlizzardActiveTimer > 0;
+            g.fillColor = new Color(110, 175, 235, gustActive ? 42 : 20);
+            g.rect(-360, -640, 720, 1280);
+            g.fill();
+            // 轻量化矢量雪线（0 图片资源增量）
+            const flakeCount = gustActive ? 22 : 12;
+            g.strokeColor = new Color(220, 240, 255, gustActive ? 165 : 105);
+            g.lineWidth = gustActive ? 2.5 : 1.5;
+            for (let i = 0; i < flakeCount; i++) {
+                const speed = gustActive ? 220 : 120;
+                const fx = ((i * 97 - t * speed * (0.8 + (i % 3) * 0.15)) % 820 + 820) % 820 - 410;
+                const fy = ((i * 173 - t * (speed * 0.55)) % 1360 + 1360) % 1360 - 680;
+                g.moveTo(fx, fy);
+                g.lineTo(fx - (gustActive ? 18 : 8), fy - (gustActive ? 10 : 5));
+            }
+            g.stroke();
+        }
+
+        if (hasScorch) {
+            const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
+            const alpha = Math.round(14 + pulse * 18);
+            g.fillColor = new Color(255, 110, 48, alpha);
+            g.rect(-360, -240, 720, 240);
+            g.fill();
+        }
+    }
+
     private refreshStageProgressUI() {
         if (!this.infoLabel?.isValid || !this.progressBar?.isValid) return;
         const affixNames = this.endlessAffixes.map((id) => ENDLESS_AFFIXES[id].name).join('·');
+        const envNames = this.chapterEnvAffixes.map((id) => (id === 'blizzard' ? '暴雪' : '灼烧')).join('·');
         const stageTitle = this.throneRaidMode
             ? `王座讨伐 · Lv.${this.throneRaidTier} 骷髅王`
             : this.endlessMode
                 ? `无尽守城 · 第 ${this.wave} 波${affixNames ? ` [${affixNames}]` : ''}`
                 : this.dailyChallengeMode
                     ? `每日挑战 · 波 ${this.wave}/${DAILY_CHALLENGE_WAVES}${affixNames ? ` [${affixNames}]` : ''}`
-                    : `第 ${this.currentStage} 关 ${this.STAGE_NAMES[this.currentStage - 1]} · 波 ${this.wave}/${this.wavesPerStage()}`;
+                    : `第 ${this.currentStage} 关 ${this.STAGE_NAMES[this.currentStage - 1]}${envNames ? ` [${envNames}]` : ''} · 波 ${this.wave}/${this.wavesPerStage()}`;
         this.infoLabel.string = stageTitle;
 
         const progressGraphics = this.progressBar.getComponent(Graphics) || this.progressBar.addComponent(Graphics);
@@ -9832,7 +10086,7 @@ export class GamePrototype extends Component {
             this.isGameOver = false;
             this.setResultOverlayVisible(false);
             if (this.resultReviveButton) this.resultReviveButton.node.active = false;
-            this.setBgm(this.battleBgmClip);
+            this.setBgm(this.getActiveBattleBgmClip());
             this.showRewardedAdNotice('城门已修复，继续当前波次！', THEME.ALLY_GREEN);
         });
     }

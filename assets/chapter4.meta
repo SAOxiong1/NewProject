@@ -1,0 +1,20 @@
+{
+  "ver": "1.2.0",
+  "importer": "directory",
+  "imported": true,
+  "uuid": "c4f7051b-4b1a-4c31-9e14-202612230004",
+  "files": [],
+  "subMetas": {},
+  "userData": {
+    "isBundle": true,
+    "bundleConfigID": "default",
+    "bundleName": "chapter4",
+    "priority": 4,
+    "compressionType": {
+      "bytedance-mini-game": "subpackage"
+    },
+    "isRemote": {
+      "bytedance-mini-game": false
+    }
+  }
+}

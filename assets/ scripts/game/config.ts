@@ -46,6 +46,8 @@ export const TRANSFORMATIVE_ROGUELIKE_UPGRADES: ReadonlySet<RoguelikeUpgradeType
     'executeCrit'
 ]);
 
+export const MAX_CAMPAIGN_STAGE = 40;
+export const FROST_RIFT_START_STAGE = 31;
 export const ENDLESS_UNLOCK_STAGE = 5;
 export const BLADE_UNLOCK_COST = 500;
 export const HAMMER_UNLOCK_COST = 800;
@@ -448,8 +450,18 @@ export const STAGE_STAR_CHESTS = [
     { stars: 15, rewardGold: 120 },
     { stars: 30, rewardGold: 220 },
     { stars: 60, rewardGold: 400 },
-    { stars: 90, rewardGold: 800 }
+    { stars: 90, rewardGold: 800 },
+    { stars: 120, rewardGold: 1200 }
 ] as const;
+
+export type ChapterEnvAffix = 'blizzard' | 'scorch';
+
+export function getStageEnvAffixes(stage: number): ChapterEnvAffix[] {
+    if (stage < FROST_RIFT_START_STAGE) return [];
+    if (stage <= 35) return ['blizzard'];
+    if (stage <= 38) return ['scorch'];
+    return ['blizzard', 'scorch'];
+}
 export const REWARDED_VIDEO_AD_UNIT_ID = 'replace-with-douyin-ad-unit-id';
 export const SIGN_IN_REWARDS = [300, 400, 550, 700, 900, 1200, 1500] as const;
 export interface SignInBonusItem {
@@ -555,7 +567,8 @@ export const ACHIEVEMENTS: readonly AchievementConfig[] = [
     { id: 'daily_1', title: '日行一胜', desc: '完成 1 次每日挑战', metric: 'dailyChallengeClears', target: 1, rewardGold: 120, rewardHonor: 20 },
     { id: 'star3_5', title: '完美首战', desc: '主线关卡达成 5 关三星评定', metric: 'threeStarStages', target: 5, rewardGold: 100, rewardHonor: 15 },
     { id: 'star3_15', title: '无懈可击', desc: '主线关卡达成 15 关三星评定', metric: 'threeStarStages', target: 15, rewardGold: 220, rewardHonor: 30 },
-    { id: 'star3_30', title: '星冠满耀', desc: '主线全部 30 关达成三星评定', metric: 'threeStarStages', target: 30, rewardGold: 450, rewardHonor: 40 },
+    { id: 'star3_30', title: '星冠满耀', desc: '主线关卡达成 30 关三星评定', metric: 'threeStarStages', target: 30, rewardGold: 450, rewardHonor: 40 },
+    { id: 'star3_40', title: '霜雪征服者', desc: '主线全部 40 关达成三星评定', metric: 'threeStarStages', target: 40, rewardGold: 600, rewardHonor: 60 },
     { id: 'res_1', title: '初窥共鸣', desc: '累计触发 1 次肉鸽双词条共鸣', metric: 'totalResonances', target: 1, rewardGold: 80, rewardHonor: 10 },
     { id: 'res_5', title: '奥术谐振', desc: '累计触发 5 次肉鸽双词条共鸣', metric: 'totalResonances', target: 5, rewardGold: 160, rewardHonor: 20 },
     { id: 'res_15', title: '共鸣大师', desc: '累计触发 15 次肉鸽双词条共鸣', metric: 'totalResonances', target: 15, rewardGold: 300, rewardHonor: 35 },
@@ -594,6 +607,12 @@ export const SOLDIER_SYNERGIES: Record<SoldierSynergyId, SoldierSynergyConfig> =
         name: '巨像壁垒',
         shortDesc: '前排减伤12% · 巨像震荡范围+25%',
         color: new Color(218, 168, 88, 255)
+    },
+    siegeWorkshop: {
+        id: 'siegeWorkshop',
+        name: '攻城工坊',
+        shortDesc: '爆破溅射+25% · 远程/骑士破甲+15%',
+        color: new Color(238, 128, 62, 255)
     }
 };
 
