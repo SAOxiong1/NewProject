@@ -286,7 +286,9 @@ export function openStageSelectModalView(ctx: StageSelectModalContext) {
     if (!overlay) return;
 
     const panel = host.createPanel(overlay, 'StageSelectPanel', 0, -10, 684, 1080, true, true);
-    const title = host.createLabel(panel, '', 0, 474, 28, THEME.HIGHLIGHT_GOLD);
+    const title = host.createLabel(panel, '', 0, 474, 26, THEME.HIGHLIGHT_GOLD);
+    title.node.getComponent(UITransform)!.setContentSize(440, 44);
+    title.enableWrapText = false;
     const close = host.createStyledButton(panel, 'StageSelectClose', 280, 474, 84, 72, () => host.closeModal(), THEME.ENEMY_RED);
     host.createLabel(close.node, '关闭', 0, 0, 16, THEME.TEXT_WARM_WHITE);
 

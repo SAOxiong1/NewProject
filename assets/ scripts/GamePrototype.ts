@@ -4681,27 +4681,30 @@ export class GamePrototype extends Component {
             btn.node.on(Node.EventType.TOUCH_END, stopHoldSummon);
             btn.node.on(Node.EventType.TOUCH_CANCEL, stopHoldSummon);
 
-            // 上图标、中名称、下价格标签（带银锭小图标），最底排底边 y = -580（距 -640 留 60px）
+            // 上图标、中名称、下价格标签（带银锭小图标），保持 4x2 紧凑格内三层留白互不遮挡
             const frame = this.getSoldierFrame(type);
             if (frame) {
-                const iconNode = this.createNode(btn.node, 'UnitSprite', 0, 19);
-                iconNode.addComponent(UITransform).setContentSize(34, 34);
+                const iconNode = this.createNode(btn.node, 'UnitSprite', 0, 22);
+                iconNode.addComponent(UITransform).setContentSize(30, 30);
                 const sprite = iconNode.addComponent(Sprite);
                 sprite.sizeMode = Sprite.SizeMode.CUSTOM;
                 sprite.spriteFrame = this.getCleanUnitFrame(frame);
             } else {
-                const badgeNode = this.createNode(btn.node, 'UnitBadge', 0, 19);
+                const badgeNode = this.createNode(btn.node, 'UnitBadge', 0, 22);
                 this.drawSoldierIcon(badgeNode, type);
-                badgeNode.setScale(0.76, 0.76, 1);
+                badgeNode.setScale(0.60, 0.60, 1);
             }
 
-            const nameLabel = this.createLabel(btn.node, cfg.name, 0, -6, 14, THEME.TEXT_WARM_WHITE);
-            nameLabel.node.getComponent(UITransform)!.setContentSize(btnW - 14, 24);
+            const nameLabel = this.createLabel(btn.node, cfg.name, 0, -5, 13, THEME.TEXT_WARM_WHITE);
+            nameLabel.node.getComponent(UITransform)!.setContentSize(btnW - 12, 20);
+            nameLabel.enableWrapText = false;
+            nameLabel.lineHeight = 18;
             this.soldierButtonLabels[type] = nameLabel;
 
-            this.drawCurrencyGlyph(btn.node, -32, -27, 'silver', 0.64);
-            const costLabel = this.createLabel(btn.node, `${this.getSoldierSummonCost(type)}`, 12, -27, 13, THEME.SILVER_BLUE);
-            costLabel.node.getComponent(UITransform)!.setContentSize(96, 24);
+            this.drawCurrencyGlyph(btn.node, -30, -26, 'silver', 0.56);
+            const costLabel = this.createLabel(btn.node, `${this.getSoldierSummonCost(type)}`, 12, -26, 12, THEME.SILVER_BLUE);
+            costLabel.node.getComponent(UITransform)!.setContentSize(92, 20);
+            costLabel.enableWrapText = false;
             this.soldierCostLabels[type] = costLabel;
         });
     }
@@ -9754,10 +9757,10 @@ export class GamePrototype extends Component {
                 }
                 this.setButtonState(btn, this.silver >= cost ? 'available' : 'disabled');
             } else {
-                label.string = `${config.name}(未解锁)`;
+                label.string = config.name;
                 this.setLabelColor(label, THEME.TEXT_WARM_GRAY);
                 if (costLabel) {
-                    costLabel.string = `通${this.SOLDIER_UNLOCK_STAGE[type]}关`;
+                    costLabel.string = `通${this.SOLDIER_UNLOCK_STAGE[type]}关解锁`;
                     this.setLabelColor(costLabel, THEME.TEXT_WARM_GRAY);
                 }
                 this.setButtonState(btn, 'disabled');
