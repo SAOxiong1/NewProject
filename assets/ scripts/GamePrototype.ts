@@ -1341,6 +1341,15 @@ export class GamePrototype extends Component {
                 bottomWidget.bottom = adjustedBottomInset / scale;
                 bottomWidget.updateAlignment();
             }
+            if (this.sceneMode === 'menu' && this.menuHandles.startButton?.node.isValid && this.bottomDockLayoutNode?.isValid) {
+                const bottomHalfH = (this.bottomDockLayoutNode.getComponent(UITransform)?.height ?? 118) * 0.5;
+                const startHalfH = (this.menuHandles.startButton.node.getComponent(UITransform)?.height ?? 86) * 0.5;
+                const bottomTopY = this.bottomDockLayoutNode.position.y + bottomHalfH;
+                const minStartCenterY = bottomTopY + 14 + startHalfH;
+                if (this.menuHandles.startButton.node.position.y < minStartCenterY) {
+                    this.menuHandles.startButton.node.setPosition(0, minStartCenterY, 0);
+                }
+            }
             this.updateHudCurrencyTargets();
             if (this.tutorialOverlayNode?.isValid && this.tutorialOverlayNode.active) {
                 this.refreshTutorialOverlay();
@@ -8773,7 +8782,16 @@ export class GamePrototype extends Component {
         } else {
             hero.animFrameTimer = 0;
             hero.animFrameIndex = 0;
-            targetFrame = this.getHeroFrame();
+            let idleFrames: SpriteFrame[] = [];
+            if (heroId !== 'knight') {
+                idleFrames = this.resolveAnimFrames(undefined, `hero_${heroId}_walk`);
+            } else {
+                idleFrames = this.weapon === 'blade' || this.weapon === 'hammer'
+                    ? this.resolveAnimFrames(this.heroBladeWalkFrames, 'hero_blade_walk')
+                    : this.resolveAnimFrames(this.heroWalkFrames, 'hero_walk');
+            }
+            // 优先定格在同源动画首帧，规避部分内置浏览器跨包切回静态 heroSprite 时贴图偶发隐身
+            targetFrame = idleFrames.length > 0 ? idleFrames[0] : this.getHeroFrame();
         }
 
         if (targetFrame) {
@@ -9533,12 +9551,15 @@ export class GamePrototype extends Component {
             return { x: fallbackX, y: fallbackY };
         };
 
+        const dockTopAnchor = resolveDockPos(this.upgradeButton?.node, 0, -245);
+        const dockBubbleY = dockTopAnchor.y + 66;
+
         if (this.tutorialStep === 0) {
             const anchor = resolveDockPos(this.soldierButtons['infantry']?.node, -228, -436);
             fingerX = anchor.x;
             fingerY = anchor.y;
             bubbleX = Math.max(-170, Math.min(170, anchor.x + 118));
-            bubbleY = anchor.y + 74;
+            bubbleY = dockBubbleY;
             text = '第1步：点击招募步兵守卫前线';
         } else if (this.tutorialStep === 1) {
             fingerX = 80;
@@ -9551,7 +9572,7 @@ export class GamePrototype extends Component {
             fingerX = anchor.x;
             fingerY = anchor.y;
             bubbleX = Math.max(-170, Math.min(170, anchor.x + 81));
-            bubbleY = anchor.y + 74;
+            bubbleY = dockBubbleY;
             text = '第3步：点击释放主动技能清怪！';
         }
 

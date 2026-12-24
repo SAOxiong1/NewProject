@@ -295,13 +295,13 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
     subtitle.node.getComponent(UITransform)!.setContentSize(560, 30);
 
     // 4. 中央英雄立绘 + 两侧辅助入口 + 脚下武器徽章
-    const heroAura = host.createNode(gameRoot, 'MenuHeroAura', 0, 128);
-    heroAura.addComponent(UITransform).setContentSize(300, 300);
+    const heroAura = host.createNode(gameRoot, 'MenuHeroAura', 0, 108);
+    heroAura.addComponent(UITransform).setContentSize(276, 276);
     heroAura.addComponent(Graphics);
     handles.heroAuraNode = heroAura;
 
-    const heroNode = host.createNode(gameRoot, 'MenuHero', 0, 132);
-    heroNode.addComponent(UITransform).setContentSize(270, 310);
+    const heroNode = host.createNode(gameRoot, 'MenuHero', 0, 112);
+    heroNode.addComponent(UITransform).setContentSize(230, 264);
     const heroFrame = ctx.getHeroFrame();
     if (heroFrame) {
         handles.heroSprite = heroNode.addComponent(Sprite);
@@ -407,7 +407,7 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
 
     // 5. 关卡选择区
     const stageCard = host.createStyledButton(
-        gameRoot, 'MenuStageCard', 0, -166, 468, 172,
+        gameRoot, 'MenuStageCard', 0, -154, 468, 164,
         () => ctx.onOpenStageSelect(),
         THEME.BORDER_GOLD,
         84,
@@ -423,7 +423,7 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
     handles.stageSelectRedDot = ctx.createRedDot(stageCard.node, 'StageSelectRedDot', 214, 68);
 
     const previousStage = host.createStyledButton(
-        gameRoot, 'MenuPreviousStage', -292, -166, 84, 84,
+        gameRoot, 'MenuPreviousStage', -292, -154, 84, 84,
         () => ctx.onChangeStage(-1),
         THEME.SILVER_BLUE,
         84,
@@ -434,7 +434,7 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
     host.createLabel(previousStage.node, '‹', 0, 2, 40, THEME.HIGHLIGHT_GOLD, 2);
 
     const nextStage = host.createStyledButton(
-        gameRoot, 'MenuNextStage', 292, -166, 84, 84,
+        gameRoot, 'MenuNextStage', 292, -154, 84, 84,
         () => ctx.onChangeStage(1),
         THEME.SILVER_BLUE,
         84,
@@ -463,7 +463,7 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
         const slotX = Math.round(-rowTotalW / 2 + slotW / 2 + idx * (slotW + slotGap));
         if (slotKey === 'daily') {
             handles.dailyChallengeButton = host.createStyledButton(
-                gameRoot, 'MenuDailyChallengeShortcut', slotX, -304, slotW, 84,
+                gameRoot, 'MenuDailyChallengeShortcut', slotX, -286, slotW, 76,
                 () => ctx.onStartDailyChallenge(),
                 THEME.ALLY_GREEN,
                 84,
@@ -480,7 +480,7 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
             handles.dailyChallengeRedDot.active = !clearedToday;
         } else if (slotKey === 'endless') {
             handles.endlessButton = host.createStyledButton(
-                gameRoot, 'MenuEndlessShortcut', slotX, -304, slotW, 84,
+                gameRoot, 'MenuEndlessShortcut', slotX, -286, slotW, 76,
                 () => ctx.onStartEndless(),
                 THEME.GOLD_AMBER,
                 84,
@@ -496,7 +496,7 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
             const kingTier = ctx.getThroneRaidTier();
             const freeLeft = ctx.getThroneRaidFreeRemaining();
             handles.throneRaidButton = host.createStyledButton(
-                gameRoot, 'MenuThroneRaidShortcut', slotX, -304, slotW, 84,
+                gameRoot, 'MenuThroneRaidShortcut', slotX, -286, slotW, 76,
                 () => ctx.onOpenThroneRaid(),
                 throneUnlocked ? new Color(192, 96, 255, 255) : THEME.DISABLED_GRAY,
                 84,
@@ -522,8 +522,8 @@ export function buildMainMenuScene(gameRoot: Node, ctx: MainMenuContext) {
         }
     });
 
-    const startBtnY = hasShortcutRow ? -414 : -358;
-    const startBtnH = hasShortcutRow ? 94 : 100;
+    const startBtnY = hasShortcutRow ? -384 : -350;
+    const startBtnH = hasShortcutRow ? 86 : 94;
     handles.startButton = host.createStyledButton(
         gameRoot, 'MenuStartBattle', 0, startBtnY, 436, startBtnH,
         () => ctx.onStartCampaign(ctx.currentStage),
